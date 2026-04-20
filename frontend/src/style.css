@@ -1,0 +1,117 @@
+﻿@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --rf-bg-base: #f3f9ff;
+  --rf-bg-surface: rgba(245, 252, 255, 0.86);
+  --rf-bg-card: rgba(255, 255, 255, 0.95);
+  --rf-text-primary: #12324a;
+  --rf-text-secondary: #4a6a83;
+  --rf-accent: #18b8d8;
+  --rf-accent-soft: rgba(24, 184, 216, 0.12);
+  --rf-border: rgba(123, 186, 216, 0.35);
+
+  --el-color-primary: #18b8d8;
+  --el-bg-color: #ffffff;
+  --el-bg-color-overlay: #ffffff;
+  --el-text-color-primary: #12324a;
+  --el-text-color-regular: #35556c;
+  --el-border-color: rgba(132, 193, 224, 0.46);
+  --el-border-color-light: rgba(132, 193, 224, 0.28);
+  --el-fill-color-light: rgba(213, 237, 247, 0.7);
+  --el-fill-color-blank: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: 'Rajdhani', 'Microsoft YaHei', sans-serif;
+  color: var(--rf-text-primary);
+  background:
+    radial-gradient(circle at 14% 18%, rgba(86, 207, 239, 0.28), transparent 35%),
+    radial-gradient(circle at 86% 78%, rgba(85, 149, 236, 0.2), transparent 40%),
+    linear-gradient(132deg, #f6fbff 0%, #e8f5ff 48%, #e5f0fb 100%);
+  overflow: hidden auto;
+}
+
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+body::before {
+  background-image:
+    linear-gradient(rgba(66, 133, 170, 0.11) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(66, 133, 170, 0.11) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(circle at center, black 8%, transparent 74%);
+}
+
+body::after {
+  background: radial-gradient(circle at center, rgba(24, 184, 216, 0.1) 0%, transparent 62%);
+}
+
+#app {
+  min-height: 100vh;
+}
+
+a {
+  color: inherit;
+}
+
+.glass-panel {
+  border: 1px solid var(--rf-border);
+  background: linear-gradient(154deg, rgba(255, 255, 255, 0.9), rgba(242, 250, 255, 0.95));
+  box-shadow: 0 14px 30px rgba(23, 83, 117, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+.page-title {
+  margin: 0;
+  font-family: 'Orbitron', 'Rajdhani', sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0b2f47;
+}
+
+.page-subtitle {
+  margin: 0;
+  color: var(--rf-text-secondary);
+}
+
+.signal-divider {
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(90deg, transparent 0%, rgba(24, 184, 216, 0.65) 50%, transparent 100%);
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(102, 169, 207, 0.7) transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(122, 192, 228, 0.92), rgba(30, 154, 208, 0.85));
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: rgba(176, 212, 233, 0.25);
+}
+

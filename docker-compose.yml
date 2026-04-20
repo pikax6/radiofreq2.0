@@ -1,0 +1,57 @@
+services:
+  mongo:
+    image: ${MONGO_IMAGE:-mongo:7.0}
+    container_name: radiofreq-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        GO_IMAGE: ${GO_IMAGE:-golang:1.22}
+    container_name: radiofreq-backend
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      APP_PORT: "8080"
+      MONGO_URI: "mongodb://mongo:27017"
+      MONGO_DB: "radiofreq"
+      JWT_SECRET: "change-me-in-production"
+      JWT_EXPIRE_HOURS: "24"
+      PUBLIC_BASE_URL: "http://localhost:5173"
+      CORS_ALLOW_ORIGIN: "http://localhost:5173"
+      CSV_DIR: "/app/data"
+      SEED_ON_START: "true"
+      TEMP_URL_TTL_MINUTES: "15"
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    container_name: radiofreq-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "80:80"
+
+volumes:
+  mongo_data:

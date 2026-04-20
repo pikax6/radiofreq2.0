@@ -1,0 +1,3 @@
+id,username,password,displayName,role,avatarUrl
+u-inspector-01,inspector01,radio123,监管员 李明,监管机构用户,
+u-agency-01,agency_demo,agency123,机构用户 演示账号,机构用户,

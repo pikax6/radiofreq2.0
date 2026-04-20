@@ -1,0 +1,655 @@
+openapi: 3.0.3
+info:
+  title: 无线电数据查询服务 API
+  version: 1.0.0
+  description: >-
+    面向无线电管理法规与频率划分查询平台的接口定义。
+    频率字段统一使用 Hz（整数）进行传输和存储。
+servers:
+  - url: http://localhost:8080
+    description: 本地开发
+  - url: https://api.example.com
+    description: 生产环境
+tags:
+  - name: Auth
+    description: 登录与用户信息
+  - name: Metadata
+    description: 法规版本与分区元数据
+  - name: Frequency
+    description: 频率划分检索
+  - name: Document
+    description: 文档检索与访问
+  - name: Smart
+    description: 智能检索
+  - name: History
+    description: 查询历史
+  - name: Report
+    description: 报告生成（预留）
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: 登录
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: 用户名或密码错误
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: 获取当前登录用户信息
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          description: 未授权
+
+  /api/v1/meta/versions:
+    get:
+      tags: [Metadata]
+      summary: 获取法规版本列表
+      operationId: getVersions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RegulationVersion'
+
+  /api/v1/meta/regions:
+    get:
+      tags: [Metadata]
+      summary: 根据版本获取可选分区
+      operationId: getRegions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: versionIds
+          in: query
+          required: true
+          description: 版本 ID 列表，逗号分隔
+          schema:
+            type: string
+            example: v2020,v2024
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FrequencyRegion'
+
+  /api/v1/frequency/search:
+    post:
+      tags: [Frequency]
+      summary: 按频率范围检索划分结果
+      description: >-
+        输入频率范围和已选版本/分区，返回按版本分区分列的频率划分卡片。
+        startHz 和 endHz 必须为 Hz。
+      operationId: searchFrequency
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FrequencySearchRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FrequencySearchResponse'
+        '400':
+          description: 参数错误
+
+  /api/v1/frequency/footnotes/{footnoteId}:
+    get:
+      tags: [Frequency]
+      summary: 获取脚注内容
+      operationId: getFootnote
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: footnoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9.]+$'
+            example: 5.150A
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FootnoteResponse'
+        '404':
+          description: 脚注不存在
+
+  /api/v1/documents/search:
+    get:
+      tags: [Document]
+      summary: 文档检索
+      operationId: searchDocuments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: keyword
+          in: query
+          required: false
+          schema:
+            type: string
+            example: 无线电台 管理
+        - name: fullText
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentSearchResponse'
+
+  /api/v1/documents/{documentId}/access:
+    get:
+      tags: [Document]
+      summary: 获取文档访问链接（预览或下载）
+      operationId: getDocumentAccess
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentAccessResponse'
+        '404':
+          description: 文档不存在
+
+  /api/v1/smart/query:
+    post:
+      tags: [Smart]
+      summary: 智能检索对话
+      operationId: smartQuery
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmartQueryRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmartQueryResponse'
+
+  /api/v1/search/history:
+    get:
+      tags: [History]
+      summary: 获取查询历史
+      operationId: getSearchHistory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchHistoryResponse'
+
+    post:
+      tags: [History]
+      summary: 追加查询历史
+      operationId: appendSearchHistory
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchHistoryCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+
+  /api/v1/reports:
+    post:
+      tags: [Report]
+      summary: 发起报告生成（预留）
+      operationId: createReport
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreateRequest'
+      responses:
+        '202':
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportCreateResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    LoginResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserProfile'
+
+    UserProfile:
+      type: object
+      required: [id, username, displayName, role]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+
+    RegulationVersion:
+      type: object
+      required: [id, name, effectiveDate]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        effectiveDate:
+          type: string
+          format: date
+
+    FrequencyRegion:
+      type: object
+      required: [id, versionId, name]
+      properties:
+        id:
+          type: string
+        versionId:
+          type: string
+        name:
+          type: string
+
+    FrequencySearchRequest:
+      type: object
+      required: [versionIds, regionIds, startHz, endHz]
+      properties:
+        versionIds:
+          type: array
+          items:
+            type: string
+        regionIds:
+          type: array
+          items:
+            type: string
+        startHz:
+          type: integer
+          format: int64
+          description: 起始频率，单位 Hz
+          example: 108000000
+        endHz:
+          type: integer
+          format: int64
+          description: 终止频率，单位 Hz
+          example: 137000000
+
+    FrequencySearchResponse:
+      type: object
+      required: [columns, footnotes]
+      properties:
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrequencySearchColumn'
+        footnotes:
+          type: object
+          additionalProperties:
+            type: string
+
+    FrequencySearchColumn:
+      type: object
+      required: [columnId, versionId, regionId, label, cards]
+      properties:
+        columnId:
+          type: string
+        versionId:
+          type: string
+        regionId:
+          type: string
+        label:
+          type: string
+        cards:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrequencyAllocationCard'
+
+    FrequencyAllocationCard:
+      type: object
+      required: [id, startHz, endHz, primaryServices, secondaryServices, standaloneFootnoteIds]
+      properties:
+        id:
+          type: string
+        startHz:
+          type: integer
+          format: int64
+          description: 起始频率，单位 Hz
+        endHz:
+          type: integer
+          format: int64
+          description: 终止频率，单位 Hz
+        primaryServices:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrequencyServiceLine'
+        secondaryServices:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrequencyServiceLine'
+        standaloneFootnoteIds:
+          type: array
+          items:
+            type: string
+            pattern: '^[A-Za-z0-9.]+$'
+
+    FrequencyServiceLine:
+      type: object
+      required: [name, footnoteIds]
+      properties:
+        name:
+          type: string
+        footnoteIds:
+          type: array
+          items:
+            type: string
+            pattern: '^[A-Za-z0-9.]+$'
+
+    FootnoteResponse:
+      type: object
+      required: [id, content]
+      properties:
+        id:
+          type: string
+        content:
+          type: string
+
+    DocumentSearchResponse:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentItem'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+
+    DocumentItem:
+      type: object
+      required: [id, title, fileName, snippet, updatedAt, downloadUrl]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        fileName:
+          type: string
+        snippet:
+          type: string
+        updatedAt:
+          type: string
+          format: date
+        previewUrl:
+          type: string
+          format: uri
+          nullable: true
+        downloadUrl:
+          type: string
+          format: uri
+
+    DocumentAccessResponse:
+      type: object
+      required: [documentId, fileName, canPreview, downloadUrl]
+      properties:
+        documentId:
+          type: string
+        fileName:
+          type: string
+        canPreview:
+          type: boolean
+        previewUrl:
+          type: string
+          format: uri
+          nullable: true
+        downloadUrl:
+          type: string
+          format: uri
+
+    SmartQueryRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+        context:
+          type: array
+          items:
+            type: string
+
+    SmartQueryResponse:
+      type: object
+      required: [answer]
+      properties:
+        answer:
+          type: string
+
+    SearchHistoryResponse:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchHistoryItem'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+
+    SearchHistoryCreateRequest:
+      type: object
+      required: [type, title, payload]
+      properties:
+        type:
+          type: string
+          enum: [frequency, document, smart]
+        title:
+          type: string
+        payload:
+          type: object
+
+    SearchHistoryItem:
+      type: object
+      required: [id, type, title, createdAt, payload]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [frequency, document, smart]
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        payload:
+          oneOf:
+            - $ref: '#/components/schemas/FrequencyHistoryPayload'
+            - $ref: '#/components/schemas/DocumentHistoryPayload'
+            - $ref: '#/components/schemas/SmartHistoryPayload'
+
+    FrequencyHistoryPayload:
+      type: object
+      required: [versionIds, regionIds, startHz, endHz]
+      properties:
+        versionIds:
+          type: array
+          items:
+            type: string
+        regionIds:
+          type: array
+          items:
+            type: string
+        startHz:
+          type: integer
+          format: int64
+        endHz:
+          type: integer
+          format: int64
+
+    DocumentHistoryPayload:
+      type: object
+      required: [keyword, fullText]
+      properties:
+        keyword:
+          type: string
+        fullText:
+          type: boolean
+
+    SmartHistoryPayload:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+
+    ReportCreateRequest:
+      type: object
+      required: [reportType]
+      properties:
+        reportType:
+          type: string
+          description: 报告类型
+        filters:
+          type: object
+          additionalProperties: true
+
+    ReportCreateResponse:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId:
+          type: string
+        status:
+          type: string
+          enum: [queued]
+
