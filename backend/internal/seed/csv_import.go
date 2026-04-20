@@ -30,6 +30,12 @@ const (
 
 var footnoteSplitPattern = regexp.MustCompile(`[,，;；\s]+`)
 
+type custom2023VersionMeta struct {
+	ID            string
+	Name          string
+	EffectiveDate string
+}
+
 func ImportCSVData(ctx context.Context, cols *db.Collections, csvDir string) error {
 	users, err := readUsers(filepath.Join(csvDir, "users.csv"))
 	if err != nil {
@@ -83,7 +89,11 @@ func loadSpectrumData(csvDir string) (
 	customAllocationPath := filepath.Join(csvDir, customAllocationFile)
 
 	if fileExists(customFootnotePath) && fileExists(customAllocationPath) {
-		return readCustomSpectrum2023(customFootnotePath, customAllocationPath)
+		return readCustomSpectrum2023(
+			customFootnotePath,
+			customAllocationPath,
+			resolveCustom2023VersionMeta(csvDir),
+		)
 	}
 
 	versions, err := readVersions(filepath.Join(csvDir, "versions.csv"))
@@ -106,7 +116,7 @@ func loadSpectrumData(csvDir string) (
 	return versions, regions, footnotes, allocations, nil
 }
 
-func readCustomSpectrum2023(footnotePath string, allocationPath string) (
+func readCustomSpectrum2023(footnotePath string, allocationPath string, versionMeta custom2023VersionMeta) (
 	[]models.RegulationVersion,
 	[]models.FrequencyRegion,
 	[]models.FootnoteDoc,
@@ -217,9 +227,9 @@ func readCustomSpectrum2023(footnotePath string, allocationPath string) (
 
 	versions := []models.RegulationVersion{
 		{
-			ID:            customVersionID,
-			Name:          customVersionName,
-			EffectiveDate: customEffectiveDate,
+			ID:            versionMeta.ID,
+			Name:          versionMeta.Name,
+			EffectiveDate: versionMeta.EffectiveDate,
 		},
 	}
 
@@ -227,7 +237,7 @@ func readCustomSpectrum2023(footnotePath string, allocationPath string) (
 	for _, regionName := range regionOrder {
 		regions = append(regions, models.FrequencyRegion{
 			ID:        regionIDByName[regionName],
-			VersionID: customVersionID,
+			VersionID: versionMeta.ID,
 			Name:      regionName,
 		})
 	}
@@ -257,8 +267,8 @@ func readCustomSpectrum2023(footnotePath string, allocationPath string) (
 	allocations := make([]models.FrequencyAllocationDoc, 0, len(aggs))
 	for idx, agg := range aggs {
 		allocations = append(allocations, models.FrequencyAllocationDoc{
-			ID:                   fmt.Sprintf("v2023-%s-%d-%d-%d", agg.RegionID, agg.StartHz, agg.EndHz, idx),
-			VersionID:            customVersionID,
+			ID:                   fmt.Sprintf("%s-%s-%d-%d-%d", versionMeta.ID, agg.RegionID, agg.StartHz, agg.EndHz, idx),
+			VersionID:            versionMeta.ID,
 			RegionID:             agg.RegionID,
 			StartHz:              agg.StartHz,
 			EndHz:                agg.EndHz,
@@ -278,12 +288,45 @@ func readCustomSpectrum2023(footnotePath string, allocationPath string) (
 	for _, id := range footnoteIDs {
 		footnotes = append(footnotes, models.FootnoteDoc{
 			ID:        id,
-			VersionID: customVersionID,
+			VersionID: versionMeta.ID,
 			Content:   footnoteContent[id],
 		})
 	}
 
 	return versions, regions, footnotes, allocations, nil
+}
+
+func resolveCustom2023VersionMeta(csvDir string) custom2023VersionMeta {
+	meta := custom2023VersionMeta{
+		ID:            customVersionID,
+		Name:          customVersionName,
+		EffectiveDate: customEffectiveDate,
+	}
+
+	records, err := readCSVRecords(filepath.Join(csvDir, "versions.csv"))
+	if err != nil {
+		return meta
+	}
+
+	for _, record := range records {
+		name := strings.TrimSpace(record["name"])
+		if !strings.Contains(name, "2023") {
+			continue
+		}
+
+		if id := strings.TrimSpace(record["id"]); id != "" {
+			meta.ID = id
+		}
+		if name != "" {
+			meta.Name = name
+		}
+		if effectiveDate := strings.TrimSpace(record["effectiveDate"]); effectiveDate != "" {
+			meta.EffectiveDate = effectiveDate
+		}
+		break
+	}
+
+	return meta
 }
 
 func buildServiceLines(order []string, services map[string]map[string]struct{}) []models.FrequencyServiceLine {
