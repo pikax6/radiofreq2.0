@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import type { FrequencyAllocationCard, FrequencySearchColumn } from '@/types/domain'
 import { formatFrequencyRange } from '@/utils/frequency'
@@ -59,12 +59,18 @@ const dialogVisible = ref(false)
 const activeFootnoteId = ref('')
 const activeFootnoteVersionId = ref('')
 const measuredHeights = ref<Record<string, number>>({})
+const mainScrollRef = ref<HTMLElement | null>(null)
+const bottomScrollRef = ref<HTMLElement | null>(null)
+const hasHorizontalOverflow = ref(false)
 
 const baseSegmentHeight = 28
 const columnMinWidth = 340
 
 let resizeObserver: ResizeObserver | null = null
+let horizontalResizeObserver: ResizeObserver | null = null
 const measureElements = new Map<string, HTMLElement>()
+let syncingFromMain = false
+let syncingFromBottom = false
 
 const boundaries = computed<number[]>(() => {
   const set = new Set<number>()
@@ -240,8 +246,15 @@ const gridStyle = computed<Record<string, string>>(() => ({
   gridTemplateColumns: `repeat(${Math.max(props.columns.length, 1)}, minmax(${columnMinWidth}px, 1fr))`,
 }))
 
+const contentMinWidth = computed<number>(() => Math.max(props.columns.length, 1) * columnMinWidth)
+
 const contentStyle = computed<Record<string, string>>(() => ({
-  minWidth: `${Math.max(props.columns.length, 1) * columnMinWidth}px`,
+  minWidth: `${contentMinWidth.value}px`,
+}))
+
+const bottomScrollbarTrackStyle = computed<Record<string, string>>(() => ({
+  width: `${contentMinWidth.value}px`,
+  height: '1px',
 }))
 
 const activeFootnoteContent = computed(() => {
@@ -276,6 +289,26 @@ watch(
   { immediate: true },
 )
 
+watch(hasHorizontalOverflow, (visible) => {
+  if (!visible) {
+    return
+  }
+
+  void nextTick(() => {
+    syncBottomScrollPosition()
+  })
+})
+
+watch(
+  () => props.columns.length,
+  () => {
+    void nextTick(() => {
+      updateHorizontalOverflowState()
+      syncBottomScrollPosition()
+    })
+  },
+)
+
 function openFootnote(versionId: string, footnoteId: string): void {
   activeFootnoteVersionId.value = versionId
   activeFootnoteId.value = footnoteId
@@ -303,6 +336,55 @@ function updateMeasuredHeight(cardKey: string, height: number): void {
     ...measuredHeights.value,
     [cardKey]: height,
   }
+}
+
+function updateHorizontalOverflowState(): void {
+  const main = mainScrollRef.value
+
+  if (!main) {
+    hasHorizontalOverflow.value = false
+    return
+  }
+
+  hasHorizontalOverflow.value = contentMinWidth.value > main.clientWidth + 1
+}
+
+function syncBottomScrollPosition(): void {
+  const main = mainScrollRef.value
+  const bottom = bottomScrollRef.value
+
+  if (!main || !bottom) {
+    return
+  }
+
+  syncingFromMain = true
+  bottom.scrollLeft = main.scrollLeft
+  syncingFromMain = false
+}
+
+function onMainScroll(): void {
+  if (syncingFromBottom) {
+    return
+  }
+
+  syncBottomScrollPosition()
+}
+
+function onBottomScroll(): void {
+  if (syncingFromMain) {
+    return
+  }
+
+  const main = mainScrollRef.value
+  const bottom = bottomScrollRef.value
+
+  if (!main || !bottom) {
+    return
+  }
+
+  syncingFromBottom = true
+  main.scrollLeft = bottom.scrollLeft
+  syncingFromBottom = false
 }
 
 function setMeasureCardRef(cardKey: string, element: Element | ComponentPublicInstance | null): void {
@@ -346,12 +428,36 @@ onMounted(() => {
     resizeObserver.observe(element)
     updateMeasuredHeight(cardKey, Math.ceil(element.getBoundingClientRect().height))
   }
+
+  horizontalResizeObserver = new ResizeObserver(() => {
+    updateHorizontalOverflowState()
+    syncBottomScrollPosition()
+  })
+
+  if (mainScrollRef.value) {
+    horizontalResizeObserver.observe(mainScrollRef.value)
+
+    const content = mainScrollRef.value.firstElementChild
+    if (content instanceof HTMLElement) {
+      horizontalResizeObserver.observe(content)
+    }
+  }
+
+  window.addEventListener('resize', updateHorizontalOverflowState, { passive: true })
+
+  void nextTick(() => {
+    updateHorizontalOverflowState()
+    syncBottomScrollPosition()
+  })
 })
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  horizontalResizeObserver?.disconnect()
+  horizontalResizeObserver = null
   measureElements.clear()
+  window.removeEventListener('resize', updateHorizontalOverflowState)
 })
 </script>
 
@@ -364,219 +470,244 @@ onBeforeUnmount(() => {
       暂无频率分配结果。
     </div>
 
-    <div v-else class="custom-scrollbar overflow-auto">
-      <div class="relative" :style="contentStyle">
-        <div class="grid" :style="gridStyle">
-          <div
-            v-for="column in columns"
-            :key="column.columnId"
-            class="sticky top-0 z-20 border border-sky-200/70 bg-sky-100 px-4 py-3 text-left text-sm font-semibold text-slate-800"
-          >
-            {{ column.label }}
-          </div>
-        </div>
-
-        <div class="relative">
-          <div class="pointer-events-none absolute inset-x-0 top-0 z-0" :style="{ height: `${totalHeight}px` }">
+    <template v-else>
+      <div ref="mainScrollRef" class="custom-scrollbar overflow-auto" @scroll="onMainScroll">
+        <div class="relative" :style="contentStyle">
+          <div class="grid" :style="gridStyle">
             <div
-              v-for="offset in guideOffsets"
-              :key="`guide-${offset}`"
-              class="absolute inset-x-0 border-t border-slate-200/70"
-              :style="{ top: `${offset}px` }"
-            />
-          </div>
-
-          <div
-            class="grid transition-opacity duration-150"
-            :class="hasMeasuredAllCards ? 'opacity-100' : 'opacity-0'"
-            :style="gridStyle"
-          >
-            <section
-              v-for="column in renderedColumns"
-              :key="column.column.columnId"
-              class="relative"
-              :style="{ height: `${totalHeight}px` }"
+              v-for="column in columns"
+              :key="column.columnId"
+              class="sticky top-0 z-20 border border-sky-200/70 bg-sky-100 px-4 py-3 text-left text-sm font-semibold text-slate-800"
             >
-              <template v-for="item in column.items" :key="item.key">
-                <article
-                  v-if="isCardItem(item)"
-                  class="absolute inset-x-0 overflow-hidden"
-                  :class="getCardClasses(item.columnIndex, item.joinsPrevious)"
-                  :style="{ top: `${item.top}px`, height: `${item.height}px` }"
-                >
-                  <div class="flex h-full flex-col p-3">
-                    <header class="border-b border-slate-300 pb-2">
-                      <p class="m-0 text-sm font-semibold text-slate-900">
-                        {{ formatFrequencyRange(item.card.startHz, item.card.endHz) }}
-                      </p>
-                    </header>
-
-                    <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">主要业务</p>
-                      <div class="mt-2 space-y-2">
-                        <div
-                          v-for="(service, index) in item.card.primaryServices"
-                          :key="`primary-${item.card.id}-${index}`"
-                          class="break-words leading-relaxed text-slate-800"
-                        >
-                          <span>{{ service.name }}</span>
-                          <button
-                            v-for="footnoteId in service.footnoteIds"
-                            :key="`primary-${item.card.id}-${footnoteId}`"
-                            type="button"
-                            class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700 hover:bg-slate-100"
-                            @click="openFootnote(column.column.versionId, footnoteId)"
-                          >
-                            {{ footnoteId }}
-                          </button>
-                        </div>
-                        <p v-if="!item.card.primaryServices.length" class="m-0 text-xs text-slate-400">无</p>
-                      </div>
-                    </section>
-
-                    <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">次要业务</p>
-                      <div class="mt-2 space-y-2">
-                        <div
-                          v-for="(service, index) in item.card.secondaryServices"
-                          :key="`secondary-${item.card.id}-${index}`"
-                          class="break-words leading-relaxed text-slate-700"
-                        >
-                          <span>{{ service.name }}</span>
-                          <button
-                            v-for="footnoteId in service.footnoteIds"
-                            :key="`secondary-${item.card.id}-${footnoteId}`"
-                            type="button"
-                            class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700 hover:bg-slate-100"
-                            @click="openFootnote(column.column.versionId, footnoteId)"
-                          >
-                            {{ footnoteId }}
-                          </button>
-                        </div>
-                        <p v-if="!item.card.secondaryServices.length" class="m-0 text-xs text-slate-400">无</p>
-                      </div>
-                    </section>
-
-                    <section class="mt-3 border-t border-slate-300 pt-2">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">脚注</p>
-                      <div class="mt-2 flex flex-wrap gap-2">
-                        <button
-                          v-for="footnoteId in item.card.standaloneFootnoteIds"
-                          :key="`standalone-${item.card.id}-${footnoteId}`"
-                          type="button"
-                          class="rounded border border-slate-400 px-1 text-xs text-slate-700 hover:bg-slate-100"
-                          @click="openFootnote(column.column.versionId, footnoteId)"
-                        >
-                          {{ footnoteId }}
-                        </button>
-                        <p v-if="!item.card.standaloneFootnoteIds.length" class="m-0 text-xs text-slate-400">无</p>
-                      </div>
-                    </section>
-                  </div>
-                </article>
-
-                <div
-                  v-else
-                  class="absolute inset-x-0 border border-dashed border-slate-300 bg-slate-50/40"
-                  :style="{ top: `${item.top}px`, height: `${item.height}px` }"
-                />
-              </template>
-            </section>
+              {{ column.label }}
+            </div>
           </div>
 
-          <div class="pointer-events-none invisible absolute left-0 top-0 w-full opacity-0" aria-hidden="true">
-            <div class="grid" :style="gridStyle">
+          <div class="relative">
+            <div class="pointer-events-none absolute inset-x-0 top-0 z-0" :style="{ height: `${totalHeight}px` }">
+              <div
+                v-for="offset in guideOffsets"
+                :key="`guide-${offset}`"
+                class="absolute inset-x-0 border-t border-slate-200/70"
+                :style="{ top: `${offset}px` }"
+              />
+            </div>
+
+            <div
+              class="grid transition-opacity duration-150"
+              :class="hasMeasuredAllCards ? 'opacity-100' : 'opacity-0'"
+              :style="gridStyle"
+            >
               <section
-                v-for="column in columnLayouts"
-                :key="`measure-${column.column.columnId}`"
+                v-for="column in renderedColumns"
+                :key="column.column.columnId"
                 class="relative"
+                :style="{ height: `${totalHeight}px` }"
               >
-                <article
-                  v-for="card in column.cards"
-                  :key="`measure-${card.key}`"
-                  :ref="(element) => setMeasureCardRef(card.key, element)"
-                  :class="getCardClasses(card.columnIndex, card.joinsPrevious)"
-                >
-                  <div class="flex flex-col p-3">
-                    <header class="border-b border-slate-300 pb-2">
-                      <p class="m-0 text-sm font-semibold text-slate-900">
-                        {{ formatFrequencyRange(card.card.startHz, card.card.endHz) }}
-                      </p>
-                    </header>
+                <template v-for="item in column.items" :key="item.key">
+                  <article
+                    v-if="isCardItem(item)"
+                    class="absolute inset-x-0 overflow-hidden"
+                    :class="getCardClasses(item.columnIndex, item.joinsPrevious)"
+                    :style="{ top: `${item.top}px`, height: `${item.height}px` }"
+                  >
+                    <div class="flex h-full flex-col p-3">
+                      <header class="border-b border-slate-300 pb-2">
+                        <p class="m-0 text-sm font-semibold text-slate-900">
+                          {{ formatFrequencyRange(item.card.startHz, item.card.endHz) }}
+                        </p>
+                      </header>
 
-                    <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">主要业务</p>
-                      <div class="mt-2 space-y-2">
-                        <div
-                          v-for="(service, index) in card.card.primaryServices"
-                          :key="`measure-primary-${card.card.id}-${index}`"
-                          class="break-words leading-relaxed text-slate-800"
-                        >
-                          <span>{{ service.name }}</span>
+                      <section class="mt-3">
+                        <p class="m-0 text-xs font-medium tracking-wide text-slate-500">主要业务</p>
+                        <div class="mt-2 space-y-2">
+                          <div
+                            v-for="(service, index) in item.card.primaryServices"
+                            :key="`primary-${item.card.id}-${index}`"
+                            class="break-words leading-relaxed text-slate-800"
+                          >
+                            <span>{{ service.name }}</span>
+                            <button
+                              v-for="footnoteId in service.footnoteIds"
+                              :key="`primary-${item.card.id}-${footnoteId}`"
+                              type="button"
+                              class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700 hover:bg-slate-100"
+                              @click="openFootnote(column.column.versionId, footnoteId)"
+                            >
+                              {{ footnoteId }}
+                            </button>
+                          </div>
+                          <p v-if="!item.card.primaryServices.length" class="m-0 text-xs text-slate-400">无</p>
+                        </div>
+                      </section>
+
+                      <section class="mt-3">
+                        <p class="m-0 text-xs font-medium tracking-wide text-slate-500">次要业务</p>
+                        <div class="mt-2 space-y-2">
+                          <div
+                            v-for="(service, index) in item.card.secondaryServices"
+                            :key="`secondary-${item.card.id}-${index}`"
+                            class="break-words leading-relaxed text-slate-700"
+                          >
+                            <span>{{ service.name }}</span>
+                            <button
+                              v-for="footnoteId in service.footnoteIds"
+                              :key="`secondary-${item.card.id}-${footnoteId}`"
+                              type="button"
+                              class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700 hover:bg-slate-100"
+                              @click="openFootnote(column.column.versionId, footnoteId)"
+                            >
+                              {{ footnoteId }}
+                            </button>
+                          </div>
+                          <p v-if="!item.card.secondaryServices.length" class="m-0 text-xs text-slate-400">无</p>
+                        </div>
+                      </section>
+
+                      <section class="mt-3 border-t border-slate-300 pt-2">
+                        <p class="m-0 text-xs font-medium tracking-wide text-slate-500">脚注</p>
+                        <div class="mt-2 flex flex-wrap gap-2">
                           <button
-                            v-for="footnoteId in service.footnoteIds"
-                            :key="`measure-primary-${card.card.id}-${footnoteId}`"
+                            v-for="footnoteId in item.card.standaloneFootnoteIds"
+                            :key="`standalone-${item.card.id}-${footnoteId}`"
                             type="button"
-                            tabindex="-1"
-                            class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700"
+                            class="rounded border border-slate-400 px-1 text-xs text-slate-700 hover:bg-slate-100"
+                            @click="openFootnote(column.column.versionId, footnoteId)"
                           >
                             {{ footnoteId }}
                           </button>
+                          <p v-if="!item.card.standaloneFootnoteIds.length" class="m-0 text-xs text-slate-400">无</p>
                         </div>
-                        <p v-if="!card.card.primaryServices.length" class="m-0 text-xs text-slate-400">无</p>
-                      </div>
-                    </section>
+                      </section>
+                    </div>
+                  </article>
 
-                    <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">次要业务</p>
-                      <div class="mt-2 space-y-2">
-                        <div
-                          v-for="(service, index) in card.card.secondaryServices"
-                          :key="`measure-secondary-${card.card.id}-${index}`"
-                          class="break-words leading-relaxed text-slate-700"
-                        >
-                          <span>{{ service.name }}</span>
-                          <button
-                            v-for="footnoteId in service.footnoteIds"
-                            :key="`measure-secondary-${card.card.id}-${footnoteId}`"
-                            type="button"
-                            tabindex="-1"
-                            class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700"
-                          >
-                            {{ footnoteId }}
-                          </button>
-                        </div>
-                        <p v-if="!card.card.secondaryServices.length" class="m-0 text-xs text-slate-400">无</p>
-                      </div>
-                    </section>
-
-                    <section class="mt-3 border-t border-slate-300 pt-2">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">脚注</p>
-                      <div class="mt-2 flex flex-wrap gap-2">
-                        <button
-                          v-for="footnoteId in card.card.standaloneFootnoteIds"
-                          :key="`measure-standalone-${card.card.id}-${footnoteId}`"
-                          type="button"
-                          tabindex="-1"
-                          class="rounded border border-slate-400 px-1 text-xs text-slate-700"
-                        >
-                          {{ footnoteId }}
-                        </button>
-                        <p v-if="!card.card.standaloneFootnoteIds.length" class="m-0 text-xs text-slate-400">无</p>
-                      </div>
-                    </section>
-                  </div>
-                </article>
+                  <div
+                    v-else
+                    class="absolute inset-x-0 border border-dashed border-slate-300 bg-slate-50/40"
+                    :style="{ top: `${item.top}px`, height: `${item.height}px` }"
+                  />
+                </template>
               </section>
+            </div>
+
+            <div class="pointer-events-none invisible absolute left-0 top-0 w-full opacity-0" aria-hidden="true">
+              <div class="grid" :style="gridStyle">
+                <section
+                  v-for="column in columnLayouts"
+                  :key="`measure-${column.column.columnId}`"
+                  class="relative"
+                >
+                  <article
+                    v-for="card in column.cards"
+                    :key="`measure-${card.key}`"
+                    :ref="(element) => setMeasureCardRef(card.key, element)"
+                    :class="getCardClasses(card.columnIndex, card.joinsPrevious)"
+                  >
+                    <div class="flex flex-col p-3">
+                      <header class="border-b border-slate-300 pb-2">
+                        <p class="m-0 text-sm font-semibold text-slate-900">
+                          {{ formatFrequencyRange(card.card.startHz, card.card.endHz) }}
+                        </p>
+                      </header>
+
+                      <section class="mt-3">
+                        <p class="m-0 text-xs font-medium tracking-wide text-slate-500">主要业务</p>
+                        <div class="mt-2 space-y-2">
+                          <div
+                            v-for="(service, index) in card.card.primaryServices"
+                            :key="`measure-primary-${card.card.id}-${index}`"
+                            class="break-words leading-relaxed text-slate-800"
+                          >
+                            <span>{{ service.name }}</span>
+                            <button
+                              v-for="footnoteId in service.footnoteIds"
+                              :key="`measure-primary-${card.card.id}-${footnoteId}`"
+                              type="button"
+                              tabindex="-1"
+                              class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700"
+                            >
+                              {{ footnoteId }}
+                            </button>
+                          </div>
+                          <p v-if="!card.card.primaryServices.length" class="m-0 text-xs text-slate-400">无</p>
+                        </div>
+                      </section>
+
+                      <section class="mt-3">
+                        <p class="m-0 text-xs font-medium tracking-wide text-slate-500">次要业务</p>
+                        <div class="mt-2 space-y-2">
+                          <div
+                            v-for="(service, index) in card.card.secondaryServices"
+                            :key="`measure-secondary-${card.card.id}-${index}`"
+                            class="break-words leading-relaxed text-slate-700"
+                          >
+                            <span>{{ service.name }}</span>
+                            <button
+                              v-for="footnoteId in service.footnoteIds"
+                              :key="`measure-secondary-${card.card.id}-${footnoteId}`"
+                              type="button"
+                              tabindex="-1"
+                              class="ml-1 rounded border border-slate-400 px-1 text-xs text-slate-700"
+                            >
+                              {{ footnoteId }}
+                            </button>
+                          </div>
+                          <p v-if="!card.card.secondaryServices.length" class="m-0 text-xs text-slate-400">无</p>
+                        </div>
+                      </section>
+
+                      <section class="mt-3 border-t border-slate-300 pt-2">
+                        <p class="m-0 text-xs font-medium tracking-wide text-slate-500">脚注</p>
+                        <div class="mt-2 flex flex-wrap gap-2">
+                          <button
+                            v-for="footnoteId in card.card.standaloneFootnoteIds"
+                            :key="`measure-standalone-${card.card.id}-${footnoteId}`"
+                            type="button"
+                            tabindex="-1"
+                            class="rounded border border-slate-400 px-1 text-xs text-slate-700"
+                          >
+                            {{ footnoteId }}
+                          </button>
+                          <p v-if="!card.card.standaloneFootnoteIds.length" class="m-0 text-xs text-slate-400">无</p>
+                        </div>
+                      </section>
+                    </div>
+                  </article>
+                </section>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <div
+        v-if="hasHorizontalOverflow"
+        class="sticky bottom-0 z-30 mt-2 rounded-lg border border-sky-200/70 bg-white/95 p-1 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/80"
+      >
+        <div
+          ref="bottomScrollRef"
+          class="bottom-horizontal-scroll custom-scrollbar overflow-x-scroll overflow-y-hidden"
+          @scroll="onBottomScroll"
+        >
+          <div :style="bottomScrollbarTrackStyle" />
+        </div>
+      </div>
+    </template>
   </div>
 
   <el-dialog v-model="dialogVisible" append-to-body align-center width="520px" :title="`脚注 ${activeFootnoteId}（版本 ${activeFootnoteVersionId || '-'}）`">
     <p class="m-0 leading-7 text-slate-700">{{ activeFootnoteContent }}</p>
   </el-dialog>
 </template>
+
+<style scoped>
+.bottom-horizontal-scroll {
+  scrollbar-gutter: stable both-edges;
+}
+
+.bottom-horizontal-scroll::-webkit-scrollbar {
+  height: 12px;
+}
+</style>
 
