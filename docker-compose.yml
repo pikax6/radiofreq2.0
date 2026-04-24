@@ -17,8 +17,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-      args:
-        GO_IMAGE: ${GO_IMAGE:-golang:1.22}
     container_name: radiofreq-backend
     restart: unless-stopped
     depends_on:
@@ -33,7 +31,7 @@ services:
       PUBLIC_BASE_URL: "http://localhost:5173"
       CORS_ALLOW_ORIGIN: "http://localhost:5173"
       CSV_DIR: "/app/data"
-      SEED_ON_START: "true"
+      SEED_ON_START: "false"
       TEMP_URL_TTL_MINUTES: "15"
     ports:
       - "8080:8080"
@@ -42,9 +40,6 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-      args:
-        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
-        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
     container_name: radiofreq-frontend
     restart: unless-stopped
     depends_on:

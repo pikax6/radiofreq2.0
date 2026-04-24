@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import type { FrequencyAllocationCard, FrequencySearchColumn } from '@/types/domain'
@@ -361,7 +361,8 @@ onBeforeUnmount(() => {
       v-if="!columns.length || !allCards.length"
       class="rounded-xl border border-dashed border-sky-200/70 bg-white/70 px-4 py-12 text-center text-sm text-slate-400"
     >
-      鏆傛棤棰戠巼鍒嗛厤缁撴灉銆?    </div>
+      暂无频率分配结果。
+    </div>
 
     <div v-else class="custom-scrollbar overflow-auto">
       <div class="relative" :style="contentStyle">
@@ -411,7 +412,7 @@ onBeforeUnmount(() => {
                     </header>
 
                     <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">涓昏涓氬姟</p>
+                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">主要业务</p>
                       <div class="mt-2 space-y-2">
                         <div
                           v-for="(service, index) in item.card.primaryServices"
@@ -434,7 +435,7 @@ onBeforeUnmount(() => {
                     </section>
 
                     <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">娆¤涓氬姟</p>
+                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">次要业务</p>
                       <div class="mt-2 space-y-2">
                         <div
                           v-for="(service, index) in item.card.secondaryServices"
@@ -457,7 +458,7 @@ onBeforeUnmount(() => {
                     </section>
 
                     <section class="mt-3 border-t border-slate-300 pt-2">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">鑴氭敞</p>
+                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">脚注</p>
                       <div class="mt-2 flex flex-wrap gap-2">
                         <button
                           v-for="footnoteId in item.card.standaloneFootnoteIds"
@@ -504,7 +505,7 @@ onBeforeUnmount(() => {
                     </header>
 
                     <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">涓昏涓氬姟</p>
+                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">主要业务</p>
                       <div class="mt-2 space-y-2">
                         <div
                           v-for="(service, index) in card.card.primaryServices"
@@ -527,7 +528,7 @@ onBeforeUnmount(() => {
                     </section>
 
                     <section class="mt-3">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">娆¤涓氬姟</p>
+                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">次要业务</p>
                       <div class="mt-2 space-y-2">
                         <div
                           v-for="(service, index) in card.card.secondaryServices"
@@ -550,7 +551,7 @@ onBeforeUnmount(() => {
                     </section>
 
                     <section class="mt-3 border-t border-slate-300 pt-2">
-                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">鑴氭敞</p>
+                      <p class="m-0 text-xs font-medium tracking-wide text-slate-500">脚注</p>
                       <div class="mt-2 flex flex-wrap gap-2">
                         <button
                           v-for="footnoteId in card.card.standaloneFootnoteIds"

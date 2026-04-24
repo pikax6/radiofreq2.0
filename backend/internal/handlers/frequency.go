@@ -37,6 +37,10 @@ func (h *Handler) SearchFrequency(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load versions"})
 		return
 	}
+	if len(versionMap) != len(request.VersionIDs) {
+		badRequest(c, "versionIds contains unknown version")
+		return
+	}
 
 	regions, err := h.loadSelectedRegions(ctx, request.VersionIDs, request.RegionIDs)
 	if err != nil {
@@ -159,9 +163,19 @@ func (h *Handler) GetFootnote(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
 	defer cancel()
 
+	versionCount, err := h.Cols.Versions.CountDocuments(ctx, bson.M{"id": versionID})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to validate version"})
+		return
+	}
+	if versionCount == 0 {
+		badRequest(c, "versionId is invalid")
+		return
+	}
+
 	var footnote models.FootnoteDoc
 	if err := h.Cols.Footnotes.FindOne(ctx, bson.M{"id": footnoteID, "versionId": versionID}).Decode(&footnote); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "脚注不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"message": "footnote not found"})
 		return
 	}
 

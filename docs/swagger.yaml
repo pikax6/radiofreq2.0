@@ -146,6 +146,13 @@ paths:
             type: string
             pattern: '^[A-Za-z0-9.]+$'
             example: 5.150A
+        - name: versionId
+          in: query
+          required: true
+          description: 脚注所属版本 ID
+          schema:
+            type: string
+            example: v2023
       responses:
         '200':
           description: 成功

@@ -1,4 +1,4 @@
-﻿export type FrequencyUnit = 'kHz' | 'MHz' | 'GHz'
+export type FrequencyUnit = 'kHz' | 'MHz' | 'GHz'
 
 const UNIT_TO_HZ: Record<FrequencyUnit, number> = {
   kHz: 1_000,

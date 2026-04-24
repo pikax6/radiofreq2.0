@@ -13,27 +13,41 @@ import (
 	"strconv"
 	"strings"
 
+	"radiofreq/backend/internal/db"
+	"radiofreq/backend/internal/models"
+
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"radiofreq/backend/internal/db"
-	"radiofreq/backend/internal/models"
 )
 
 const (
-	customFootnoteFile   = "23年划分注脚.csv"
-	customAllocationFile = "2023无线电频率划分_全地区.csv"
-	customVersionID      = "v2023"
-	customVersionName    = "无线电频率划分规定（2023）"
-	customEffectiveDate  = "2023-01-01"
+	custom2023FootnoteFile   = "23年划分注脚.csv"
+	custom2023AllocationFile = "2023无线电频率划分_全地区.csv"
+	custom2023VersionID      = "v2023"
+	custom2023VersionName    = "无线电频率划分规定（2023）"
+	custom2023EffectiveDate  = "2023-01-01"
+
+	custom2018FootnoteFile   = "18年划分注脚.csv"
+	custom2018AllocationFile = "2018无线电频率划分_全地区.csv"
+	custom2018VersionID      = "v2018"
+	custom2018VersionName    = "无线电频率划分规定（2018）"
+	custom2018EffectiveDate  = "2018-01-01"
 )
 
 var footnoteSplitPattern = regexp.MustCompile(`[,，;；\s]+`)
 
-type custom2023VersionMeta struct {
+type customVersionMeta struct {
 	ID            string
 	Name          string
 	EffectiveDate string
+}
+
+type customSpectrumDataset struct {
+	Year           string
+	FootnoteFile   string
+	AllocationFile string
+	DefaultMeta    customVersionMeta
 }
 
 func ImportCSVData(ctx context.Context, cols *db.Collections, csvDir string) error {
@@ -52,22 +66,26 @@ func ImportCSVData(ctx context.Context, cols *db.Collections, csvDir string) err
 		return err
 	}
 
-	if err := replaceCollection(ctx, cols.Users, toAnySlice(users)); err != nil {
+	if err := clearCollections(ctx, cols); err != nil {
 		return err
 	}
-	if err := replaceCollection(ctx, cols.Versions, toAnySlice(versions)); err != nil {
+
+	if err := insertCollection(ctx, cols.Users, toAnySlice(users)); err != nil {
 		return err
 	}
-	if err := replaceCollection(ctx, cols.Regions, toAnySlice(regions)); err != nil {
+	if err := insertCollection(ctx, cols.Versions, toAnySlice(versions)); err != nil {
 		return err
 	}
-	if err := replaceCollection(ctx, cols.Footnotes, toAnySlice(footnotes)); err != nil {
+	if err := insertCollection(ctx, cols.Regions, toAnySlice(regions)); err != nil {
 		return err
 	}
-	if err := replaceCollection(ctx, cols.Allocations, toAnySlice(allocations)); err != nil {
+	if err := insertCollection(ctx, cols.Footnotes, toAnySlice(footnotes)); err != nil {
 		return err
 	}
-	if err := replaceCollection(ctx, cols.Documents, toAnySlice(documents)); err != nil {
+	if err := insertCollection(ctx, cols.Allocations, toAnySlice(allocations)); err != nil {
+		return err
+	}
+	if err := insertCollection(ctx, cols.Documents, toAnySlice(documents)); err != nil {
 		return err
 	}
 
@@ -85,15 +103,74 @@ func loadSpectrumData(csvDir string) (
 	[]models.FrequencyAllocationDoc,
 	error,
 ) {
-	customFootnotePath := filepath.Join(csvDir, customFootnoteFile)
-	customAllocationPath := filepath.Join(csvDir, customAllocationFile)
+	customDatasets := []customSpectrumDataset{
+		{
+			Year:           "2023",
+			FootnoteFile:   custom2023FootnoteFile,
+			AllocationFile: custom2023AllocationFile,
+			DefaultMeta: customVersionMeta{
+				ID:            custom2023VersionID,
+				Name:          custom2023VersionName,
+				EffectiveDate: custom2023EffectiveDate,
+			},
+		},
+		{
+			Year:           "2018",
+			FootnoteFile:   custom2018FootnoteFile,
+			AllocationFile: custom2018AllocationFile,
+			DefaultMeta: customVersionMeta{
+				ID:            custom2018VersionID,
+				Name:          custom2018VersionName,
+				EffectiveDate: custom2018EffectiveDate,
+			},
+		},
+	}
 
-	if fileExists(customFootnotePath) && fileExists(customAllocationPath) {
-		return readCustomSpectrum2023(
-			customFootnotePath,
-			customAllocationPath,
-			resolveCustom2023VersionMeta(csvDir),
-		)
+	hasAllCustom := true
+	for _, dataset := range customDatasets {
+		footnotePath := filepath.Join(csvDir, dataset.FootnoteFile)
+		allocationPath := filepath.Join(csvDir, dataset.AllocationFile)
+		if !fileExists(footnotePath) || !fileExists(allocationPath) {
+			hasAllCustom = false
+			break
+		}
+	}
+
+	if hasAllCustom {
+		versions := make([]models.RegulationVersion, 0, len(customDatasets))
+		regions := make([]models.FrequencyRegion, 0)
+		footnotes := make([]models.FootnoteDoc, 0)
+		allocations := make([]models.FrequencyAllocationDoc, 0)
+		versionIDSet := make(map[string]struct{}, len(customDatasets))
+
+		for _, dataset := range customDatasets {
+			footnotePath := filepath.Join(csvDir, dataset.FootnoteFile)
+			allocationPath := filepath.Join(csvDir, dataset.AllocationFile)
+			meta := resolveCustomVersionMeta(csvDir, dataset.Year, dataset.DefaultMeta)
+			if meta.ID == "" {
+				return nil, nil, nil, nil, fmt.Errorf("missing version id for %s dataset", dataset.Year)
+			}
+			if _, exists := versionIDSet[meta.ID]; exists {
+				return nil, nil, nil, nil, fmt.Errorf("duplicate version id %s for custom datasets", meta.ID)
+			}
+			versionIDSet[meta.ID] = struct{}{}
+
+			v, r, f, a, err := readCustomSpectrum(
+				footnotePath,
+				allocationPath,
+				meta,
+			)
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
+
+			versions = append(versions, v...)
+			regions = append(regions, r...)
+			footnotes = append(footnotes, f...)
+			allocations = append(allocations, a...)
+		}
+
+		return versions, regions, footnotes, allocations, nil
 	}
 
 	versions, err := readVersions(filepath.Join(csvDir, "versions.csv"))
@@ -116,7 +193,7 @@ func loadSpectrumData(csvDir string) (
 	return versions, regions, footnotes, allocations, nil
 }
 
-func readCustomSpectrum2023(footnotePath string, allocationPath string, versionMeta custom2023VersionMeta) (
+func readCustomSpectrum(footnotePath string, allocationPath string, versionMeta customVersionMeta) (
 	[]models.RegulationVersion,
 	[]models.FrequencyRegion,
 	[]models.FootnoteDoc,
@@ -170,7 +247,7 @@ func readCustomSpectrum2023(footnotePath string, allocationPath string, versionM
 
 		regionID, exists := regionIDByName[regionName]
 		if !exists {
-			regionID = fmt.Sprintf("r2023-%03d", len(regionOrder)+1)
+			regionID = fmt.Sprintf("%s-r%03d", versionMeta.ID, len(regionOrder)+1)
 			regionIDByName[regionName] = regionID
 			regionOrder = append(regionOrder, regionName)
 		}
@@ -296,12 +373,8 @@ func readCustomSpectrum2023(footnotePath string, allocationPath string, versionM
 	return versions, regions, footnotes, allocations, nil
 }
 
-func resolveCustom2023VersionMeta(csvDir string) custom2023VersionMeta {
-	meta := custom2023VersionMeta{
-		ID:            customVersionID,
-		Name:          customVersionName,
-		EffectiveDate: customEffectiveDate,
-	}
+func resolveCustomVersionMeta(csvDir string, year string, fallback customVersionMeta) customVersionMeta {
+	meta := fallback
 
 	records, err := readCSVRecords(filepath.Join(csvDir, "versions.csv"))
 	if err != nil {
@@ -309,18 +382,21 @@ func resolveCustom2023VersionMeta(csvDir string) custom2023VersionMeta {
 	}
 
 	for _, record := range records {
+		id := strings.TrimSpace(record["id"])
 		name := strings.TrimSpace(record["name"])
-		if !strings.Contains(name, "2023") {
+		effectiveDate := strings.TrimSpace(record["effectiveDate"])
+
+		if !strings.Contains(id, year) && !strings.Contains(name, year) && !strings.Contains(effectiveDate, year) {
 			continue
 		}
 
-		if id := strings.TrimSpace(record["id"]); id != "" {
+		if id != "" {
 			meta.ID = id
 		}
 		if name != "" {
 			meta.Name = name
 		}
-		if effectiveDate := strings.TrimSpace(record["effectiveDate"]); effectiveDate != "" {
+		if effectiveDate != "" {
 			meta.EffectiveDate = effectiveDate
 		}
 		break
@@ -349,18 +425,22 @@ func buildServiceLines(order []string, services map[string]map[string]struct{}) 
 
 func parseRangeHz(rangeValue string, unitValue string) (int64, int64, error) {
 	rawRange := strings.ReplaceAll(strings.TrimSpace(rangeValue), " ", "")
+	rawRange = strings.NewReplacer("－", "-", "—", "-", "–", "-", "～", "-", "~", "-").Replace(rawRange)
 	parts := strings.Split(rawRange, "-")
 	if len(parts) != 2 {
 		return 0, 0, fmt.Errorf("invalid range format: %s", rangeValue)
 	}
 
-	start, err := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	startValue := sanitizeFloatToken(parts[0])
+	endValue := sanitizeFloatToken(parts[1])
+
+	start, err := strconv.ParseFloat(startValue, 64)
 	if err != nil {
-		return 0, 0, fmt.Errorf("parse range start %s: %w", parts[0], err)
+		return 0, 0, fmt.Errorf("parse range start %s: %w", startValue, err)
 	}
-	end, err := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	end, err := strconv.ParseFloat(endValue, 64)
 	if err != nil {
-		return 0, 0, fmt.Errorf("parse range end %s: %w", parts[1], err)
+		return 0, 0, fmt.Errorf("parse range end %s: %w", endValue, err)
 	}
 
 	multiplier, err := unitMultiplier(unitValue)
@@ -375,6 +455,14 @@ func parseRangeHz(rangeValue string, unitValue string) (int64, int64, error) {
 	}
 
 	return startHz, endHz, nil
+}
+
+func sanitizeFloatToken(raw string) string {
+	value := strings.TrimSpace(raw)
+	for strings.Contains(value, "..") {
+		value = strings.ReplaceAll(value, "..", ".")
+	}
+	return value
 }
 
 func unitMultiplier(unitValue string) (float64, error) {
@@ -419,11 +507,27 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-func replaceCollection(ctx context.Context, collection *mongo.Collection, docs []any) error {
-	if _, err := collection.DeleteMany(ctx, bson.M{}); err != nil {
-		return fmt.Errorf("clear collection %s: %w", collection.Name(), err)
+func clearCollections(ctx context.Context, cols *db.Collections) error {
+	collections := []*mongo.Collection{
+		cols.Users,
+		cols.Versions,
+		cols.Regions,
+		cols.Footnotes,
+		cols.Allocations,
+		cols.Documents,
+		cols.Histories,
 	}
 
+	for _, collection := range collections {
+		if _, err := collection.DeleteMany(ctx, bson.M{}); err != nil {
+			return fmt.Errorf("clear collection %s: %w", collection.Name(), err)
+		}
+	}
+
+	return nil
+}
+
+func insertCollection(ctx context.Context, collection *mongo.Collection, docs []any) error {
 	if len(docs) == 0 {
 		return nil
 	}

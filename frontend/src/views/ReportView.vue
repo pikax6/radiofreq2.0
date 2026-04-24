@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="flex h-full items-center justify-center rounded-2xl border border-dashed border-sky-300/70 bg-white/85 p-10 text-center">
     <div>
       <h1 class="page-title text-xl">报告生成</h1>
