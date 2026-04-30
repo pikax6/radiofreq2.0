@@ -58,9 +58,40 @@ func (h *Handler) signTemporaryURL(documentID string, kind string, expUnix int64
 }
 
 func (h *Handler) buildTemporaryURL(documentID string, kind string, expireAt time.Time) string {
+	return h.buildTemporaryURLWithBaseURL(h.Cfg.PublicBaseURL, documentID, kind, expireAt)
+}
+
+func (h *Handler) buildTemporaryURLWithBaseURL(baseURL string, documentID string, kind string, expireAt time.Time) string {
+	normalizedBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if normalizedBase == "" {
+		normalizedBase = strings.TrimRight(strings.TrimSpace(h.Cfg.PublicBaseURL), "/")
+	}
+
 	expUnix := expireAt.Unix()
 	sig := h.signTemporaryURL(documentID, kind, expUnix)
-	return fmt.Sprintf("%s/temp/documents/%s/%s?exp=%d&sig=%s", h.Cfg.PublicBaseURL, documentID, kind, expUnix, sig)
+	return fmt.Sprintf("%s/temp/documents/%s/%s?exp=%d&sig=%s", normalizedBase, documentID, kind, expUnix, sig)
+}
+
+func (h *Handler) resolvePublicBaseURLFromRequest(c *gin.Context) string {
+	proto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto"))
+	if proto == "" {
+		if c.Request.TLS != nil {
+			proto = "https"
+		} else {
+			proto = "http"
+		}
+	}
+
+	host := strings.TrimSpace(c.GetHeader("X-Forwarded-Host"))
+	if host == "" {
+		host = strings.TrimSpace(c.Request.Host)
+	}
+
+	if host == "" {
+		return strings.TrimRight(strings.TrimSpace(h.Cfg.PublicBaseURL), "/")
+	}
+
+	return fmt.Sprintf("%s://%s", proto, host)
 }
 
 func badRequest(c *gin.Context, message string) {

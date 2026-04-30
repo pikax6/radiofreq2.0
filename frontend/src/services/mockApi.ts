@@ -1,14 +1,20 @@
-import type {
+﻿import type {
+  DocumentAccessResponse,
   DocumentSearchRequest,
-  DocumentSearchResult,
+  DocumentSearchResponse,
   FrequencyAllocationCard,
   FrequencyRegion,
   FrequencySearchRequest,
   FrequencySearchResponse,
+  FrequencyServiceMatchMode,
+  FrequencyServiceOptionsResponse,
+  FrequencyServiceSearchRequest,
   LoginRequest,
   LoginResponse,
   QueryHistoryItem,
   RegulationVersion,
+  SearchHistoryCreateRequest,
+  SearchHistoryResponse,
   SmartQueryRequest,
   SmartQueryResponse,
   UserProfile,
@@ -20,7 +26,14 @@ interface UserAccount {
   user: UserProfile
 }
 
-interface MockDocument extends DocumentSearchResult {
+interface MockDocument {
+  id: string
+  title: string
+  fileName: string
+  snippet: string
+  updatedAt: string
+  previewUrl?: string
+  downloadUrl: string
   content: string
 }
 
@@ -33,7 +46,7 @@ const USER_ACCOUNTS: UserAccount[] = [
     user: {
       id: 'u-inspector-01',
       username: 'inspector01',
-      displayName: '监管员 李明',
+      displayName: '监管用户 李明',
       role: '监管机构用户',
     },
   },
@@ -50,40 +63,29 @@ const USER_ACCOUNTS: UserAccount[] = [
 ]
 
 const VERSIONS: RegulationVersion[] = [
-  {
-    id: 'v2020',
-    name: '无线电频率划分规定（2020）',
-    effectiveDate: '2020-01-01',
-  },
-  {
-    id: 'v2024',
-    name: '无线电频率划分规定（2024）',
-    effectiveDate: '2024-07-01',
-  },
+  { id: 'v2020', name: '无线电频率划分规定（2020）', effectiveDate: '2020-01-01' },
+  { id: 'v2024', name: '无线电频率划分规定（2024）', effectiveDate: '2024-07-01' },
 ]
 
 const REGIONS: FrequencyRegion[] = [
   { id: 'r2020-national', versionId: 'v2020', name: '全国分区' },
-  { id: 'r2020-coastal', versionId: 'v2020', name: '沿海重点分区' },
+  { id: 'r2020-coastal', versionId: 'v2020', name: '沿海分区' },
   { id: 'r2024-national', versionId: 'v2024', name: '全国分区' },
-  { id: 'r2024-urban', versionId: 'v2024', name: '城市群分区' },
+  { id: 'r2024-urban', versionId: 'v2024', name: '城市分区' },
 ]
 
 const FOOTNOTE_CONTENTS: Record<string, Record<string, string>> = {
   v2020: {
-    '5.150A': '在 2 400-2 483.5 MHz 频段内，工业、科学和医疗应用按规定共享使用。',
-    '5.286': '本频段内航空移动业务应优先保障航空安全相关通信。',
-    CN12: '我国注：沿海地区在特定时段可引入海上移动辅助业务。',
-    '7.3B': '脚注 7.3B：次要业务不得对主要业务造成有害干扰。',
-    A32: 'A32：监测业务在国家应急状态下可获得临时保护。',
+    '5.150A': '2.4GHz 频段共用条款。',
+    '5.286': '航空移动业务保护条款。',
+    CN12: '沿海地区特别说明。',
+    A32: '监测业务应急说明。',
   },
   v2024: {
-    '5.150A': '在 2 400-2 483.5 MHz 频段内，工业、科学和医疗应用按规定共享使用。',
-    '5.286': '本频段内航空移动业务应优先保障航空安全相关通信。',
-    CN12: '我国注：沿海地区在特定时段可引入海上移动辅助业务。',
-    '7.3B': '脚注 7.3B：次要业务不得对主要业务造成有害干扰。',
-    '3.4A': '3 300-3 600 MHz 在重点城市可用于 5G 增强移动宽带试验。',
-    A32: 'A32：监测业务在国家应急状态下可获得临时保护。',
+    '5.150A': '2.4GHz 频段共用条款。',
+    '5.286': '航空移动业务保护条款。',
+    '3.4A': '3.5GHz 频段 5G 相关说明。',
+    A32: '监测业务应急说明。',
   },
 }
 
@@ -93,7 +95,7 @@ const ALLOCATIONS: Record<string, AllocationSeed[]> = {
       startHz: 88_000_000,
       endHz: 108_000_000,
       primaryServices: [{ name: '广播业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '移动业务', footnoteIds: ['7.3B'] }],
+      secondaryServices: [{ name: '移动业务', footnoteIds: [] }],
       standaloneFootnoteIds: [],
     },
     {
@@ -101,87 +103,38 @@ const ALLOCATIONS: Record<string, AllocationSeed[]> = {
       endHz: 137_000_000,
       primaryServices: [{ name: '航空移动(R)业务', footnoteIds: ['5.286'] }],
       secondaryServices: [{ name: '航空导航业务', footnoteIds: [] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 406_000_000,
-      endHz: 470_000_000,
-      primaryServices: [{ name: '陆地移动业务', footnoteIds: ['A32'] }],
-      secondaryServices: [{ name: '固定业务', footnoteIds: [] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 2_400_000_000,
-      endHz: 2_483_500_000,
-      primaryServices: [{ name: '无线电定位业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '工业科学医疗应用', footnoteIds: ['5.150A'] }],
-      standaloneFootnoteIds: ['CN12'],
-    },
-    {
-      startHz: 3_300_000_000,
-      endHz: 3_600_000_000,
-      primaryServices: [{ name: '固定业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '移动业务', footnoteIds: [] }],
-      standaloneFootnoteIds: [],
-    },
-  ],
-  'v2020:r2020-coastal': [
-    {
-      startHz: 88_000_000,
-      endHz: 108_000_000,
-      primaryServices: [{ name: '广播业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '移动业务', footnoteIds: [] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 137_000_000,
-      endHz: 174_000_000,
-      primaryServices: [{ name: '海上移动业务', footnoteIds: ['CN12'] }],
-      secondaryServices: [{ name: '固定业务', footnoteIds: ['7.3B'] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 406_000_000,
-      endHz: 470_000_000,
-      primaryServices: [{ name: '陆地移动业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '无线电测定业务', footnoteIds: [] }],
-      standaloneFootnoteIds: ['A32'],
-    },
-    {
-      startHz: 2_400_000_000,
-      endHz: 2_483_500_000,
-      primaryServices: [{ name: '无线电定位业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '工业科学医疗应用', footnoteIds: ['5.150A'] }],
-      standaloneFootnoteIds: [],
-    },
-  ],
-  'v2024:r2024-national': [
-    {
-      startHz: 88_000_000,
-      endHz: 108_000_000,
-      primaryServices: [{ name: '广播业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '移动业务', footnoteIds: ['7.3B'] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 108_000_000,
-      endHz: 137_000_000,
-      primaryServices: [{ name: '航空移动(R)业务', footnoteIds: ['5.286'] }],
-      secondaryServices: [{ name: '航空导航业务', footnoteIds: [] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 470_000_000,
-      endHz: 694_000_000,
-      primaryServices: [{ name: '移动业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '广播业务', footnoteIds: [] }],
       standaloneFootnoteIds: [],
     },
     {
       startHz: 2_400_000_000,
       endHz: 2_483_500_000,
       primaryServices: [{ name: '无线电定位业务', footnoteIds: ['5.150A'] }],
-      secondaryServices: [{ name: '移动业务', footnoteIds: [] }],
+      secondaryServices: [{ name: '工业科学医疗应用', footnoteIds: [] }],
+      standaloneFootnoteIds: ['CN12'],
+    },
+  ],
+  'v2020:r2020-coastal': [
+    {
+      startHz: 137_000_000,
+      endHz: 174_000_000,
+      primaryServices: [{ name: '海上移动业务', footnoteIds: ['CN12'] }],
+      secondaryServices: [{ name: '固定业务', footnoteIds: [] }],
+      standaloneFootnoteIds: [],
+    },
+    {
+      startHz: 406_000_000,
+      endHz: 470_000_000,
+      primaryServices: [{ name: '陆地移动业务', footnoteIds: ['A32'] }],
+      secondaryServices: [{ name: '无线电测定业务', footnoteIds: [] }],
+      standaloneFootnoteIds: [],
+    },
+  ],
+  'v2024:r2024-national': [
+    {
+      startHz: 470_000_000,
+      endHz: 694_000_000,
+      primaryServices: [{ name: '移动业务', footnoteIds: [] }],
+      secondaryServices: [{ name: '广播业务', footnoteIds: [] }],
       standaloneFootnoteIds: [],
     },
     {
@@ -201,20 +154,6 @@ const ALLOCATIONS: Record<string, AllocationSeed[]> = {
       standaloneFootnoteIds: [],
     },
     {
-      startHz: 470_000_000,
-      endHz: 694_000_000,
-      primaryServices: [{ name: '移动业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '广播业务', footnoteIds: ['7.3B'] }],
-      standaloneFootnoteIds: [],
-    },
-    {
-      startHz: 2_400_000_000,
-      endHz: 2_483_500_000,
-      primaryServices: [{ name: '无线电定位业务', footnoteIds: [] }],
-      secondaryServices: [{ name: '工业科学医疗应用', footnoteIds: ['5.150A'] }],
-      standaloneFootnoteIds: [],
-    },
-    {
       startHz: 3_300_000_000,
       endHz: 3_600_000_000,
       primaryServices: [{ name: '移动业务(5G)', footnoteIds: ['3.4A'] }],
@@ -229,30 +168,20 @@ const DOCUMENTS: MockDocument[] = [
     id: 'doc-001',
     title: '无线电频率划分规定（2024）',
     fileName: 'rf-allocation-2024.pdf',
-    snippet: '规定了 9 kHz 至 3000 GHz 频率范围内各无线电业务的划分。',
+    snippet: '规定 9kHz 至 3000GHz 频率范围内各类业务划分。',
     updatedAt: '2025-11-08',
     previewUrl: 'https://example.com/docs/rf-allocation-2024',
     downloadUrl: 'https://example.com/download/rf-allocation-2024.pdf',
-    content: '无线电频率划分规定 2024 全文，包含脚注、附录与管理条款。',
+    content: '法规全文内容。',
   },
   {
     id: 'doc-002',
     title: '无线电台管理办法',
     fileName: 'station-management.docx',
-    snippet: '明确无线电台设置、使用与监督检查管理要求。',
+    snippet: '说明电台设置、使用与监督管理要求。',
     updatedAt: '2025-06-10',
     downloadUrl: 'https://example.com/download/station-management.docx',
-    content: '无线电台管理办法正文，涉及审批流程、备案和处罚条款。',
-  },
-  {
-    id: 'doc-003',
-    title: '沿海地区无线电监测技术导则',
-    fileName: 'coast-monitoring-guide.pdf',
-    snippet: '重点说明沿海频段监测方法和干扰排查流程。',
-    updatedAt: '2024-12-01',
-    previewUrl: 'https://example.com/docs/coast-monitoring-guide',
-    downloadUrl: 'https://example.com/download/coast-monitoring-guide.pdf',
-    content: '技术导则覆盖监测站部署、测向校准和跨区域协同处置。',
+    content: '管理办法全文内容。',
   },
 ]
 
@@ -260,32 +189,13 @@ const QUERY_HISTORY: QueryHistoryItem[] = [
   {
     id: 'h-001',
     type: 'frequency',
-    title: '检索 108 MHz - 137 MHz（2024 全国分区）',
+    title: '检索 108MHz - 137MHz',
     createdAt: '2026-04-20T09:20:00+08:00',
     payload: {
       versionIds: ['v2024'],
       regionIds: ['r2024-national'],
       startHz: 108_000_000,
       endHz: 137_000_000,
-    },
-  },
-  {
-    id: 'h-002',
-    type: 'document',
-    title: '检索文档：无线电台管理办法',
-    createdAt: '2026-04-20T09:12:00+08:00',
-    payload: {
-      keyword: '无线电台 管理',
-      fullText: false,
-    },
-  },
-  {
-    id: 'h-003',
-    type: 'smart',
-    title: '智能检索：2.4GHz 频段常见用途',
-    createdAt: '2026-04-20T09:07:00+08:00',
-    payload: {
-      prompt: '2.4GHz 频段在法规中主要有哪些业务用途？',
     },
   },
 ]
@@ -302,23 +212,37 @@ function clone<T>(value: T): T {
 }
 
 function randomDelay(): number {
-  return 180 + Math.floor(Math.random() * 260)
+  return 160 + Math.floor(Math.random() * 220)
 }
 
 function wait<T>(value: T): Promise<T> {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      try {
-        resolve(clone(value))
-      } catch (error) {
-        reject(error)
-      }
-    }, randomDelay())
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(clone(value)), randomDelay())
   })
 }
 
 function overlaps(startA: number, endA: number, startB: number, endB: number): boolean {
   return startA < endB && startB < endA
+}
+
+function normalizeServiceNames(names: string[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  for (const raw of names) {
+    const value = raw.trim()
+    if (!value || seen.has(value)) {
+      continue
+    }
+    seen.add(value)
+    result.push(value)
+  }
+
+  return result
+}
+
+function getServiceNames(lines: Array<{ name: string }>): string[] {
+  return lines.map((line) => line.name.trim()).filter((name) => name.length > 0)
 }
 
 function collectFootnotesByVersion(
@@ -354,6 +278,49 @@ function collectFootnotesByVersion(
   return result
 }
 
+function buildColumnsFromRegions(
+  versionIds: string[],
+  regionIds: string[],
+  cardFilter: (seed: AllocationSeed) => boolean,
+): Array<{
+  columnId: string
+  versionId: string
+  regionId: string
+  label: string
+  cards: FrequencyAllocationCard[]
+}> {
+  const regionSet = new Set(regionIds)
+
+  const regions = REGIONS.filter((region) => versionIds.includes(region.versionId) && regionSet.has(region.id))
+
+  return regions
+    .map((region) => {
+      const version = VERSIONS.find((item) => item.id === region.versionId)
+      if (!version) {
+        return null
+      }
+
+      const key = buildColumnKey(region.versionId, region.id)
+      const seeds = ALLOCATIONS[key] ?? []
+      const cards = seeds
+        .filter(cardFilter)
+        .sort((a, b) => a.startHz - b.startHz || a.endHz - b.endHz)
+        .map((seed, index) => ({
+          ...seed,
+          id: `${key}-${seed.startHz}-${seed.endHz}-${index}`,
+        }))
+
+      return {
+        columnId: key,
+        versionId: version.id,
+        regionId: region.id,
+        label: `${version.name} · ${region.name}`,
+        cards,
+      }
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+}
+
 export const mockApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
     const account = USER_ACCOUNTS.find(
@@ -361,7 +328,7 @@ export const mockApi = {
     )
 
     if (!account) {
-      throw new Error('用户名或密码错误，请联系管理员获取有效账号。')
+      throw new Error('用户名或密码错误')
     }
 
     return wait({
@@ -374,7 +341,7 @@ export const mockApi = {
     const account = USER_ACCOUNTS.find((item) => token.endsWith(item.user.id))
 
     if (!account) {
-      throw new Error('登录状态已失效。')
+      throw new Error('登录状态已失效')
     }
 
     return wait(account.user)
@@ -386,44 +353,66 @@ export const mockApi = {
 
   async getRegions(versionIds: string[]): Promise<FrequencyRegion[]> {
     const selected = new Set(versionIds)
-    const data = REGIONS.filter((region) => selected.has(region.versionId))
-    return wait(data)
+    return wait(REGIONS.filter((region) => selected.has(region.versionId)))
+  },
+
+  async getFrequencyServiceOptions(versionIds: string[], regionIds: string[]): Promise<FrequencyServiceOptionsResponse> {
+    const columns = buildColumnsFromRegions(versionIds, regionIds, () => true)
+
+    const primarySet = new Set<string>()
+    const secondarySet = new Set<string>()
+
+    for (const column of columns) {
+      for (const card of column.cards) {
+        for (const name of getServiceNames(card.primaryServices)) {
+          primarySet.add(name)
+        }
+        for (const name of getServiceNames(card.secondaryServices)) {
+          secondarySet.add(name)
+        }
+      }
+    }
+
+    return wait({
+      primaryServiceNames: [...primarySet].sort((a, b) => a.localeCompare(b)),
+      secondaryServiceNames: [...secondarySet].sort((a, b) => a.localeCompare(b)),
+    })
   },
 
   async searchFrequency(payload: FrequencySearchRequest): Promise<FrequencySearchResponse> {
-    const regionSet = new Set(payload.regionIds)
-
-    const regions = REGIONS.filter(
-      (region) => payload.versionIds.includes(region.versionId) && regionSet.has(region.id),
+    const columns = buildColumnsFromRegions(
+      payload.versionIds,
+      payload.regionIds,
+      (seed) => overlaps(seed.startHz, seed.endHz, payload.startHz, payload.endHz),
     )
 
-    const columns = regions
-      .map((region) => {
-        const version = VERSIONS.find((item) => item.id === region.versionId)
-        if (!version) {
-          return null
-        }
+    return wait({
+      columns,
+      footnotes: collectFootnotesByVersion(columns),
+    })
+  },
 
-        const key = buildColumnKey(region.versionId, region.id)
-        const seeds = ALLOCATIONS[key] ?? []
+  async searchFrequencyByService(payload: FrequencyServiceSearchRequest): Promise<FrequencySearchResponse> {
+    const primaryNames = normalizeServiceNames(payload.primaryServiceNames)
+    const secondaryNames = normalizeServiceNames(payload.secondaryServiceNames)
+    const mode: FrequencyServiceMatchMode = payload.matchMode === 'all' ? 'all' : 'any'
 
-        const cards = seeds
-          .filter((seed) => overlaps(seed.startHz, seed.endHz, payload.startHz, payload.endHz))
-          .sort((a, b) => a.startHz - b.startHz || a.endHz - b.endHz)
-          .map((seed, index) => ({
-            ...seed,
-            id: `${key}-${seed.startHz}-${seed.endHz}-${index}`,
-          }))
+    const columns = buildColumnsFromRegions(payload.versionIds, payload.regionIds, (seed) => {
+      const primarySet = new Set(getServiceNames(seed.primaryServices))
+      const secondarySet = new Set(getServiceNames(seed.secondaryServices))
 
-        return {
-          columnId: key,
-          versionId: version.id,
-          regionId: region.id,
-          label: `${version.name} · ${region.name}`,
-          cards,
-        }
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null)
+      if (mode === 'all') {
+        return (
+          primaryNames.every((name) => primarySet.has(name)) &&
+          secondaryNames.every((name) => secondarySet.has(name))
+        )
+      }
+
+      return (
+        primaryNames.some((name) => primarySet.has(name)) ||
+        secondaryNames.some((name) => secondarySet.has(name))
+      )
+    })
 
     return wait({
       columns,
@@ -441,10 +430,12 @@ export const mockApi = {
     })
   },
 
-  async searchDocuments(payload: DocumentSearchRequest): Promise<DocumentSearchResult[]> {
+  async searchDocuments(payload: DocumentSearchRequest): Promise<DocumentSearchResponse> {
     const keyword = payload.keyword.trim().toLowerCase()
+    const page = payload.page ?? 1
+    const pageSize = payload.pageSize ?? 20
 
-    const data = DOCUMENTS.filter((document) => {
+    const matched = DOCUMENTS.filter((document) => {
       if (!keyword) {
         return true
       }
@@ -453,43 +444,86 @@ export const mockApi = {
       const snippetMatched = document.snippet.toLowerCase().includes(keyword)
       const contentMatched = document.content.toLowerCase().includes(keyword)
 
-      if (payload.fullText) {
-        return titleMatched || snippetMatched || contentMatched
-      }
+      return payload.fullText ? titleMatched || snippetMatched || contentMatched : titleMatched
+    })
 
-      return titleMatched
-    }).map(({ content, ...publicDoc }) => publicDoc)
+    const start = (page - 1) * pageSize
+    const paged = matched.slice(start, start + pageSize).map(({ content, ...publicDoc }) => publicDoc)
 
-    return wait(data)
+    return wait({
+      items: paged,
+      total: matched.length,
+      page,
+      pageSize,
+    })
+  },
+
+  async getDocumentAccess(documentId: string): Promise<DocumentAccessResponse> {
+    const document = DOCUMENTS.find((item) => item.id === documentId)
+    if (!document) {
+      throw new Error('文档不存在')
+    }
+
+    return wait({
+      documentId: document.id,
+      fileName: document.fileName,
+      canPreview: Boolean(document.previewUrl),
+      previewUrl: document.previewUrl,
+      downloadUrl: document.downloadUrl,
+    })
   },
 
   async askSmart(payload: SmartQueryRequest): Promise<SmartQueryResponse> {
     const prompt = payload.prompt.trim()
+    return wait({
+      answer: `已收到你的问题：${prompt || '（空）'}。你可以继续限定版本、分区和业务名称来获取更精确的法规结果。`,
+    })
+  },
 
-    let answer =
-      '已收到你的检索请求。我可以继续按“法规条款 + 频率范围 + 业务类别”三维度做结构化解析。'
+  async getQueryHistory(page = 1, pageSize = 20): Promise<SearchHistoryResponse> {
+    const start = (page - 1) * pageSize
+    const items = QUERY_HISTORY.slice(start, start + pageSize)
 
-    if (/2\.4|2400|2483/.test(prompt)) {
-      answer =
-        '2.4 GHz 段通常对应无线电定位和 ISM/移动相关业务。建议在频率检索页选择目标法规版本后，输入 2400-2483.5 MHz 做精确比对。'
-    } else if (/航空|108|137/.test(prompt)) {
-      answer =
-        '108-137 MHz 常见于航空移动(R)和航空导航业务，建议同步查看相关脚注以确认保护条件和干扰约束。'
-    } else if (/脚注|footnote/i.test(prompt)) {
-      answer =
-        '脚注常用于描述共享条件、保护限制和地区附加条款。点击频率结果中的脚注编号可查看详细内容。'
+    return wait({
+      items,
+      total: QUERY_HISTORY.length,
+      page,
+      pageSize,
+    })
+  },
+
+  async appendHistory(item: SearchHistoryCreateRequest | QueryHistoryItem): Promise<void> {
+    let next: QueryHistoryItem
+
+    if ('id' in item) {
+      next = item
+    } else if (item.type === 'frequency') {
+      next = {
+        id: `h-${Date.now()}`,
+        type: 'frequency',
+        title: item.title,
+        createdAt: new Date().toISOString(),
+        payload: item.payload as Extract<QueryHistoryItem, { type: 'frequency' }>['payload'],
+      }
+    } else if (item.type === 'document') {
+      next = {
+        id: `h-${Date.now()}`,
+        type: 'document',
+        title: item.title,
+        createdAt: new Date().toISOString(),
+        payload: item.payload as Extract<QueryHistoryItem, { type: 'document' }>['payload'],
+      }
+    } else {
+      next = {
+        id: `h-${Date.now()}`,
+        type: 'smart',
+        title: item.title,
+        createdAt: new Date().toISOString(),
+        payload: item.payload as Extract<QueryHistoryItem, { type: 'smart' }>['payload'],
+      }
     }
 
-    return wait({ answer })
-  },
-
-  async getQueryHistory(): Promise<QueryHistoryItem[]> {
-    return wait(QUERY_HISTORY)
-  },
-
-  async appendHistory(item: QueryHistoryItem): Promise<void> {
-    QUERY_HISTORY.unshift(item)
-
+    QUERY_HISTORY.unshift(next)
     if (QUERY_HISTORY.length > 30) {
       QUERY_HISTORY.pop()
     }
@@ -497,4 +531,3 @@ export const mockApi = {
     return wait(undefined)
   },
 }
-

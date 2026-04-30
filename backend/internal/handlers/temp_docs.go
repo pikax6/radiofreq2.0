@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/hmac"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -49,18 +51,77 @@ func (h *Handler) ResolveTemporaryDocumentURL(c *gin.Context) {
 
 	var document models.DocumentDoc
 	if err := h.Cols.Documents.FindOne(ctx, bson.M{"id": documentID}).Decode(&document); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "文档不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"message": "document not found"})
+		return
+	}
+
+	if resolvedPath, exists := h.resolveStoragePath(document.StoragePath); exists {
+		fileName := filepath.Base(strings.TrimSpace(document.FileName))
+		if fileName == "" {
+			fileName = filepath.Base(resolvedPath)
+		}
+
+		if kind == "preview" {
+			if !isPDFFileName(fileName) {
+				c.JSON(http.StatusNotFound, gin.H{"message": "preview only supported for pdf"})
+				return
+			}
+
+			c.Header("Content-Type", "application/pdf")
+			c.Header("Content-Disposition", "inline; filename=\""+fileName+"\"")
+			c.File(resolvedPath)
+			return
+		}
+
+		c.FileAttachment(resolvedPath, fileName)
+		return
+	}
+
+	if strings.TrimSpace(document.StoragePath) != "" &&
+		strings.TrimSpace(document.DownloadURL) == "" &&
+		(document.PreviewURL == nil || strings.TrimSpace(*document.PreviewURL) == "") {
+		c.JSON(http.StatusGone, gin.H{"message": "uploaded file is missing on server; please re-upload"})
 		return
 	}
 
 	if kind == "preview" {
-		if document.PreviewURL == nil || strings.TrimSpace(*document.PreviewURL) == "" {
-			c.JSON(http.StatusNotFound, gin.H{"message": "preview url not available"})
+		if document.PreviewURL != nil && strings.TrimSpace(*document.PreviewURL) != "" {
+			c.Redirect(http.StatusFound, strings.TrimSpace(*document.PreviewURL))
 			return
 		}
-		c.Redirect(http.StatusFound, *document.PreviewURL)
+
+		if isPDFFileName(document.FileName) && strings.TrimSpace(document.DownloadURL) != "" {
+			c.Redirect(http.StatusFound, strings.TrimSpace(document.DownloadURL))
+			return
+		}
+
+		c.JSON(http.StatusNotFound, gin.H{"message": "preview url not available"})
 		return
 	}
 
-	c.Redirect(http.StatusFound, document.DownloadURL)
+	downloadURL := strings.TrimSpace(document.DownloadURL)
+	if downloadURL == "" {
+		c.JSON(http.StatusNotFound, gin.H{"message": "download url not available"})
+		return
+	}
+
+	c.Redirect(http.StatusFound, downloadURL)
+}
+
+func (h *Handler) resolveStoragePath(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+
+	resolved := trimmed
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(h.Cfg.CSVDir, resolved)
+	}
+
+	if _, err := os.Stat(resolved); err != nil {
+		return "", false
+	}
+
+	return resolved, true
 }

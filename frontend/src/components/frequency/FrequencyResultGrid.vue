@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import type { FrequencyAllocationCard, FrequencySearchColumn } from '@/types/domain'
 import { formatFrequencyRange } from '@/utils/frequency'
@@ -59,18 +59,12 @@ const dialogVisible = ref(false)
 const activeFootnoteId = ref('')
 const activeFootnoteVersionId = ref('')
 const measuredHeights = ref<Record<string, number>>({})
-const mainScrollRef = ref<HTMLElement | null>(null)
-const bottomScrollRef = ref<HTMLElement | null>(null)
-const hasHorizontalOverflow = ref(false)
 
 const baseSegmentHeight = 28
 const columnMinWidth = 340
 
 let resizeObserver: ResizeObserver | null = null
-let horizontalResizeObserver: ResizeObserver | null = null
 const measureElements = new Map<string, HTMLElement>()
-let syncingFromMain = false
-let syncingFromBottom = false
 
 const boundaries = computed<number[]>(() => {
   const set = new Set<number>()
@@ -252,11 +246,6 @@ const contentStyle = computed<Record<string, string>>(() => ({
   minWidth: `${contentMinWidth.value}px`,
 }))
 
-const bottomScrollbarTrackStyle = computed<Record<string, string>>(() => ({
-  width: `${contentMinWidth.value}px`,
-  height: '1px',
-}))
-
 const activeFootnoteContent = computed(() => {
   if (!activeFootnoteVersionId.value || !activeFootnoteId.value) {
     return '暂无脚注内容。'
@@ -289,26 +278,6 @@ watch(
   { immediate: true },
 )
 
-watch(hasHorizontalOverflow, (visible) => {
-  if (!visible) {
-    return
-  }
-
-  void nextTick(() => {
-    syncBottomScrollPosition()
-  })
-})
-
-watch(
-  () => props.columns.length,
-  () => {
-    void nextTick(() => {
-      updateHorizontalOverflowState()
-      syncBottomScrollPosition()
-    })
-  },
-)
-
 function openFootnote(versionId: string, footnoteId: string): void {
   activeFootnoteVersionId.value = versionId
   activeFootnoteId.value = footnoteId
@@ -336,55 +305,6 @@ function updateMeasuredHeight(cardKey: string, height: number): void {
     ...measuredHeights.value,
     [cardKey]: height,
   }
-}
-
-function updateHorizontalOverflowState(): void {
-  const main = mainScrollRef.value
-
-  if (!main) {
-    hasHorizontalOverflow.value = false
-    return
-  }
-
-  hasHorizontalOverflow.value = contentMinWidth.value > main.clientWidth + 1
-}
-
-function syncBottomScrollPosition(): void {
-  const main = mainScrollRef.value
-  const bottom = bottomScrollRef.value
-
-  if (!main || !bottom) {
-    return
-  }
-
-  syncingFromMain = true
-  bottom.scrollLeft = main.scrollLeft
-  syncingFromMain = false
-}
-
-function onMainScroll(): void {
-  if (syncingFromBottom) {
-    return
-  }
-
-  syncBottomScrollPosition()
-}
-
-function onBottomScroll(): void {
-  if (syncingFromMain) {
-    return
-  }
-
-  const main = mainScrollRef.value
-  const bottom = bottomScrollRef.value
-
-  if (!main || !bottom) {
-    return
-  }
-
-  syncingFromBottom = true
-  main.scrollLeft = bottom.scrollLeft
-  syncingFromBottom = false
 }
 
 function setMeasureCardRef(cardKey: string, element: Element | ComponentPublicInstance | null): void {
@@ -429,40 +349,17 @@ onMounted(() => {
     updateMeasuredHeight(cardKey, Math.ceil(element.getBoundingClientRect().height))
   }
 
-  horizontalResizeObserver = new ResizeObserver(() => {
-    updateHorizontalOverflowState()
-    syncBottomScrollPosition()
-  })
-
-  if (mainScrollRef.value) {
-    horizontalResizeObserver.observe(mainScrollRef.value)
-
-    const content = mainScrollRef.value.firstElementChild
-    if (content instanceof HTMLElement) {
-      horizontalResizeObserver.observe(content)
-    }
-  }
-
-  window.addEventListener('resize', updateHorizontalOverflowState, { passive: true })
-
-  void nextTick(() => {
-    updateHorizontalOverflowState()
-    syncBottomScrollPosition()
-  })
 })
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
-  horizontalResizeObserver?.disconnect()
-  horizontalResizeObserver = null
   measureElements.clear()
-  window.removeEventListener('resize', updateHorizontalOverflowState)
 })
 </script>
 
 <template>
-  <div class="rounded-2xl border border-sky-200/70 bg-white/80 p-3">
+  <div class="min-w-0 w-full rounded-2xl border border-sky-200/70 bg-white/80 p-3">
     <div
       v-if="!columns.length || !allCards.length"
       class="rounded-xl border border-dashed border-sky-200/70 bg-white/70 px-4 py-12 text-center text-sm text-slate-400"
@@ -471,7 +368,9 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <div ref="mainScrollRef" class="custom-scrollbar overflow-auto" @scroll="onMainScroll">
+      <div
+        class="custom-scrollbar min-w-0 w-full max-w-full overflow-x-auto overflow-y-visible"
+      >
         <div class="relative" :style="contentStyle">
           <div class="grid" :style="gridStyle">
             <div
@@ -680,19 +579,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-
-      <div
-        v-if="hasHorizontalOverflow"
-        class="sticky bottom-0 z-30 mt-2 rounded-lg border border-sky-200/70 bg-white/95 p-1 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/80"
-      >
-        <div
-          ref="bottomScrollRef"
-          class="bottom-horizontal-scroll custom-scrollbar overflow-x-scroll overflow-y-hidden"
-          @scroll="onBottomScroll"
-        >
-          <div :style="bottomScrollbarTrackStyle" />
-        </div>
-      </div>
     </template>
   </div>
 
@@ -701,13 +587,5 @@ onBeforeUnmount(() => {
   </el-dialog>
 </template>
 
-<style scoped>
-.bottom-horizontal-scroll {
-  scrollbar-gutter: stable both-edges;
-}
-
-.bottom-horizontal-scroll::-webkit-scrollbar {
-  height: 12px;
-}
-</style>
+<style scoped></style>
 

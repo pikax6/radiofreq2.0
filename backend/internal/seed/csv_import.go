@@ -343,6 +343,8 @@ func readCustomSpectrum(footnotePath string, allocationPath string, versionMeta 
 
 	allocations := make([]models.FrequencyAllocationDoc, 0, len(aggs))
 	for idx, agg := range aggs {
+		standaloneFootnotes := moveSharedFootnotesToStandalone(agg.Primary, agg.Secondary)
+
 		allocations = append(allocations, models.FrequencyAllocationDoc{
 			ID:                   fmt.Sprintf("%s-%s-%d-%d-%d", versionMeta.ID, agg.RegionID, agg.StartHz, agg.EndHz, idx),
 			VersionID:            versionMeta.ID,
@@ -351,7 +353,7 @@ func readCustomSpectrum(footnotePath string, allocationPath string, versionMeta 
 			EndHz:                agg.EndHz,
 			PrimaryServices:      buildServiceLines(agg.PrimaryOrd, agg.Primary),
 			SecondaryServices:    buildServiceLines(agg.SecondOrd, agg.Secondary),
-			StandaloneFootnoteID: []string{},
+			StandaloneFootnoteID: standaloneFootnotes,
 		})
 	}
 
@@ -421,6 +423,47 @@ func buildServiceLines(order []string, services map[string]map[string]struct{}) 
 		})
 	}
 	return result
+}
+
+func moveSharedFootnotesToStandalone(
+	primary map[string]map[string]struct{},
+	secondary map[string]map[string]struct{},
+) []string {
+	occurrence := make(map[string]int)
+
+	for _, notes := range primary {
+		for id := range notes {
+			occurrence[id]++
+		}
+	}
+	for _, notes := range secondary {
+		for id := range notes {
+			occurrence[id]++
+		}
+	}
+
+	standalone := make([]string, 0)
+	for id, count := range occurrence {
+		if count > 1 {
+			standalone = append(standalone, id)
+		}
+	}
+	sort.Strings(standalone)
+
+	if len(standalone) == 0 {
+		return standalone
+	}
+
+	for _, id := range standalone {
+		for _, notes := range primary {
+			delete(notes, id)
+		}
+		for _, notes := range secondary {
+			delete(notes, id)
+		}
+	}
+
+	return standalone
 }
 
 func parseRangeHz(rangeValue string, unitValue string) (int64, int64, error) {
@@ -735,6 +778,7 @@ func readDocuments(path string) ([]models.DocumentDoc, error) {
 			PreviewURL:  nullableString(record["previewUrl"]),
 			DownloadURL: record["downloadUrl"],
 			Content:     record["content"],
+			StoragePath: record["storagePath"],
 		})
 	}
 

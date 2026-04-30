@@ -18,10 +18,13 @@ func RegisterRoutes(engine *gin.Engine, handler *handlers.Handler, auth gin.Hand
 
 		frequencyGroup := api.Group("/frequency", auth)
 		frequencyGroup.POST("/search", handler.SearchFrequency)
+		frequencyGroup.GET("/service-options", handler.GetFrequencyServiceOptions)
+		frequencyGroup.POST("/search-by-service", handler.SearchFrequencyByService)
 		frequencyGroup.GET("/footnotes/:footnoteId", handler.GetFootnote)
 
 		documentGroup := api.Group("/documents", auth)
 		documentGroup.GET("/search", handler.SearchDocuments)
+		documentGroup.POST("/upload", handler.UploadDocument)
 		documentGroup.GET("/:documentId/access", handler.GetDocumentAccess)
 
 		smartGroup := api.Group("/smart", auth)

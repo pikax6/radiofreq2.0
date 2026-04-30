@@ -12,6 +12,11 @@ import (
 	"radiofreq/backend/internal/models"
 )
 
+const (
+	serviceMatchModeAny = "any"
+	serviceMatchModeAll = "all"
+)
+
 func (h *Handler) SearchFrequency(c *gin.Context) {
 	var request models.FrequencySearchRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
@@ -147,6 +152,254 @@ func (h *Handler) SearchFrequency(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+func (h *Handler) GetFrequencyServiceOptions(c *gin.Context) {
+	versionIDs := splitAndNormalizeCSV(c.Query("versionIds"))
+	regionIDs := splitAndNormalizeCSV(c.Query("regionIds"))
+
+	if len(versionIDs) == 0 || len(regionIDs) == 0 {
+		badRequest(c, "versionIds and regionIds are required")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
+	defer cancel()
+
+	versionMap, err := h.loadVersionsMap(ctx, versionIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load versions"})
+		return
+	}
+	if len(versionMap) != len(versionIDs) {
+		badRequest(c, "versionIds contains unknown version")
+		return
+	}
+
+	regions, err := h.loadSelectedRegions(ctx, versionIDs, regionIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load regions"})
+		return
+	}
+
+	if len(regions) == 0 {
+		c.JSON(http.StatusOK, models.FrequencyServiceOptionsResponse{
+			PrimaryServiceNames:   []string{},
+			SecondaryServiceNames: []string{},
+		})
+		return
+	}
+
+	orConditions := make([]bson.M, 0, len(regions))
+	for _, region := range regions {
+		orConditions = append(orConditions, bson.M{
+			"versionId": region.VersionID,
+			"regionId":  region.ID,
+		})
+	}
+
+	cursor, err := h.Cols.Allocations.Find(
+		ctx,
+		bson.M{"$or": orConditions},
+		options.Find().SetProjection(bson.M{
+			"primaryServices":   1,
+			"secondaryServices": 1,
+		}),
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load services"})
+		return
+	}
+	defer cursor.Close(ctx)
+
+	allocations := make([]models.FrequencyAllocationDoc, 0)
+	if err := cursor.All(ctx, &allocations); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to decode services"})
+		return
+	}
+
+	primarySet := make(map[string]struct{})
+	secondarySet := make(map[string]struct{})
+	for _, allocation := range allocations {
+		for _, service := range allocation.PrimaryServices {
+			name := strings.TrimSpace(service.Name)
+			if name == "" {
+				continue
+			}
+			primarySet[name] = struct{}{}
+		}
+		for _, service := range allocation.SecondaryServices {
+			name := strings.TrimSpace(service.Name)
+			if name == "" {
+				continue
+			}
+			secondarySet[name] = struct{}{}
+		}
+	}
+
+	primaryNames := mapKeysToSortedList(primarySet)
+	secondaryNames := mapKeysToSortedList(secondarySet)
+
+	c.JSON(http.StatusOK, models.FrequencyServiceOptionsResponse{
+		PrimaryServiceNames:   primaryNames,
+		SecondaryServiceNames: secondaryNames,
+	})
+}
+
+func (h *Handler) SearchFrequencyByService(c *gin.Context) {
+	var request models.FrequencyServiceSearchRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		badRequest(c, "invalid request body")
+		return
+	}
+
+	request.VersionIDs = normalizeStringList(request.VersionIDs)
+	request.RegionIDs = normalizeStringList(request.RegionIDs)
+	request.PrimaryServiceNames = normalizeStringList(request.PrimaryServiceNames)
+	request.SecondaryServiceNames = normalizeStringList(request.SecondaryServiceNames)
+	matchMode := strings.ToLower(strings.TrimSpace(request.MatchMode))
+
+	if len(request.VersionIDs) == 0 || len(request.RegionIDs) == 0 {
+		badRequest(c, "versionIds and regionIds are required")
+		return
+	}
+
+	if len(request.PrimaryServiceNames) == 0 && len(request.SecondaryServiceNames) == 0 {
+		badRequest(c, "at least one selected service is required")
+		return
+	}
+
+	if matchMode == "" {
+		matchMode = serviceMatchModeAny
+	}
+	if matchMode != serviceMatchModeAny && matchMode != serviceMatchModeAll {
+		badRequest(c, "matchMode must be any or all")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
+	defer cancel()
+
+	versionMap, err := h.loadVersionsMap(ctx, request.VersionIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load versions"})
+		return
+	}
+	if len(versionMap) != len(request.VersionIDs) {
+		badRequest(c, "versionIds contains unknown version")
+		return
+	}
+
+	regions, err := h.loadSelectedRegions(ctx, request.VersionIDs, request.RegionIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load regions"})
+		return
+	}
+
+	if len(regions) == 0 {
+		c.JSON(http.StatusOK, models.FrequencySearchResponse{
+			Columns:   []models.FrequencySearchColumn{},
+			Footnotes: map[string]map[string]string{},
+		})
+		return
+	}
+
+	regionOrder := make(map[string]int, len(request.RegionIDs))
+	for i, id := range request.RegionIDs {
+		regionOrder[id] = i
+	}
+	versionOrder := make(map[string]int, len(request.VersionIDs))
+	for i, id := range request.VersionIDs {
+		versionOrder[id] = i
+	}
+
+	sort.SliceStable(regions, func(i int, j int) bool {
+		leftVersion := versionOrder[regions[i].VersionID]
+		rightVersion := versionOrder[regions[j].VersionID]
+		if leftVersion != rightVersion {
+			return leftVersion < rightVersion
+		}
+		return regionOrder[regions[i].ID] < regionOrder[regions[j].ID]
+	})
+
+	serviceFilter := buildServiceQueryFilter(
+		request.PrimaryServiceNames,
+		request.SecondaryServiceNames,
+		matchMode,
+	)
+
+	columns := make([]models.FrequencySearchColumn, 0, len(regions))
+	footnoteIDSetByVersion := make(map[string]map[string]struct{}, len(request.VersionIDs))
+
+	for _, region := range regions {
+		filter := bson.M{
+			"versionId": region.VersionID,
+			"regionId":  region.ID,
+		}
+		for key, value := range serviceFilter {
+			filter[key] = value
+		}
+
+		opts := options.Find().SetSort(bson.D{{Key: "startHz", Value: 1}, {Key: "endHz", Value: 1}})
+		cursor, err := h.Cols.Allocations.Find(ctx, filter, opts)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to search allocations"})
+			return
+		}
+
+		allocations := make([]models.FrequencyAllocationDoc, 0)
+		if err := cursor.All(ctx, &allocations); err != nil {
+			cursor.Close(ctx)
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to decode allocations"})
+			return
+		}
+		cursor.Close(ctx)
+
+		cards := make([]models.FrequencyAllocationCard, 0, len(allocations))
+		for _, allocation := range allocations {
+			cards = append(cards, models.FrequencyAllocationCard{
+				ID:                   allocation.ID,
+				StartHz:              allocation.StartHz,
+				EndHz:                allocation.EndHz,
+				PrimaryServices:      allocation.PrimaryServices,
+				SecondaryServices:    allocation.SecondaryServices,
+				StandaloneFootnoteID: allocation.StandaloneFootnoteID,
+			})
+
+			versionSet, exists := footnoteIDSetByVersion[region.VersionID]
+			if !exists {
+				versionSet = make(map[string]struct{})
+				footnoteIDSetByVersion[region.VersionID] = versionSet
+			}
+			collectFootnoteIDs(versionSet, allocation)
+		}
+
+		versionName := region.VersionID
+		if version, exists := versionMap[region.VersionID]; exists {
+			versionName = version.Name
+		}
+
+		columns = append(columns, models.FrequencySearchColumn{
+			ColumnID:  region.VersionID + ":" + region.ID,
+			VersionID: region.VersionID,
+			RegionID:  region.ID,
+			Label:     versionName + " 路 " + region.Name,
+			Cards:     cards,
+		})
+	}
+
+	footnotes, err := h.loadFootnotesMap(ctx, footnoteIDSetByVersion)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to load footnotes"})
+		return
+	}
+
+	response := models.FrequencySearchResponse{
+		Columns:   columns,
+		Footnotes: footnotes,
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
 func (h *Handler) GetFootnote(c *gin.Context) {
 	footnoteID := strings.TrimSpace(c.Param("footnoteId"))
 	if footnoteID == "" {
@@ -184,6 +437,67 @@ func (h *Handler) GetFootnote(c *gin.Context) {
 		VersionID: footnote.VersionID,
 		Content:   footnote.Content,
 	})
+}
+
+func splitAndNormalizeCSV(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return []string{}
+	}
+	return normalizeStringList(strings.Split(trimmed, ","))
+}
+
+func normalizeStringList(values []string) []string {
+	result := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		normalized := strings.TrimSpace(value)
+		if normalized == "" {
+			continue
+		}
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		result = append(result, normalized)
+	}
+	return result
+}
+
+func mapKeysToSortedList(source map[string]struct{}) []string {
+	result := make([]string, 0, len(source))
+	for key := range source {
+		result = append(result, key)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func buildServiceQueryFilter(primaryNames []string, secondaryNames []string, matchMode string) bson.M {
+	filter := bson.M{}
+
+	if matchMode == serviceMatchModeAny {
+		orConditions := make([]bson.M, 0, 2)
+		if len(primaryNames) > 0 {
+			orConditions = append(orConditions, bson.M{"primaryServices.name": bson.M{"$in": primaryNames}})
+		}
+		if len(secondaryNames) > 0 {
+			orConditions = append(orConditions, bson.M{"secondaryServices.name": bson.M{"$in": secondaryNames}})
+		}
+		if len(orConditions) > 0 {
+			filter["$or"] = orConditions
+		}
+		return filter
+	}
+
+	if len(primaryNames) > 0 {
+		filter["primaryServices.name"] = bson.M{"$all": primaryNames}
+	}
+	if len(secondaryNames) > 0 {
+		filter["secondaryServices.name"] = bson.M{"$all": secondaryNames}
+	}
+
+	return filter
 }
 
 func (h *Handler) loadVersionsMap(ctx context.Context, versionIDs []string) (map[string]models.RegulationVersion, error) {

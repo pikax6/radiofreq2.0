@@ -68,12 +68,12 @@ async function handleCommand(command: 'profile' | 'logout'): Promise<void> {
       </div>
     </header>
 
-    <div class="flex min-h-0 flex-1 gap-3">
+    <div class="flex min-h-0 min-w-0 flex-1 gap-3">
       <aside class="glass-panel hidden w-64 rounded-2xl p-3 lg:block">
         <SideMenu />
       </aside>
 
-      <main class="glass-panel min-h-0 flex-1 rounded-2xl p-3 md:p-5">
+      <main class="glass-panel min-h-0 min-w-0 flex-1 rounded-2xl p-3 md:p-5">
         <RouterView />
       </main>
     </div>

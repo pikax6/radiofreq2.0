@@ -1,35 +1,36 @@
 openapi: 3.0.3
 info:
-  title: 无线电数据查询服务 API
+  title: Radio Frequency Data Query Service API
   version: 1.0.0
   description: >-
-    面向无线电管理法规与频率划分查询平台的接口定义。
-    频率字段统一使用 Hz（整数）进行传输和存储。
+    API definitions for regulation lookup, frequency allocation search, and
+    document retrieval. Frequency fields are transported and stored in Hz.
 servers:
   - url: http://localhost:8080
-    description: 本地开发
+    description: Local Development
   - url: https://api.example.com
-    description: 生产环境
+    description: Production
 tags:
   - name: Auth
-    description: 登录与用户信息
+    description: Login and current user
   - name: Metadata
-    description: 法规版本与分区元数据
+    description: Regulation versions and regions
   - name: Frequency
-    description: 频率划分检索
+    description: Frequency allocation search
   - name: Document
-    description: 文档检索与访问
+    description: Document search and access
   - name: Smart
-    description: 智能检索
+    description: Smart query
   - name: History
-    description: 查询历史
+    description: Query history
   - name: Report
-    description: 报告生成（预留）
+    description: Report generation (reserved)
+
 paths:
   /api/v1/auth/login:
     post:
       tags: [Auth]
-      summary: 登录
+      summary: Login
       operationId: login
       requestBody:
         required: true
@@ -39,40 +40,41 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: 登录成功
+          description: Login success
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
-          description: 用户名或密码错误
+          description: Invalid username or password
+
   /api/v1/auth/me:
     get:
       tags: [Auth]
-      summary: 获取当前登录用户信息
+      summary: Get current user
       operationId: getCurrentUser
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/UserProfile'
         '401':
-          description: 未授权
+          description: Unauthorized
 
   /api/v1/meta/versions:
     get:
       tags: [Metadata]
-      summary: 获取法规版本列表
+      summary: List regulation versions
       operationId: getVersions
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
@@ -83,7 +85,7 @@ paths:
   /api/v1/meta/regions:
     get:
       tags: [Metadata]
-      summary: 根据版本获取可选分区
+      summary: List available regions by version IDs
       operationId: getRegions
       security:
         - bearerAuth: []
@@ -91,13 +93,13 @@ paths:
         - name: versionIds
           in: query
           required: true
-          description: 版本 ID 列表，逗号分隔
+          description: Comma-separated version IDs
           schema:
             type: string
             example: v2020,v2024
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
@@ -108,10 +110,10 @@ paths:
   /api/v1/frequency/search:
     post:
       tags: [Frequency]
-      summary: 按频率范围检索划分结果
+      summary: Search allocation by frequency range
       description: >-
-        输入频率范围和已选版本/分区，返回按版本分区分列的频率划分卡片。
-        startHz 和 endHz 必须为 Hz。
+        Returns frequency allocation cards grouped by selected version and
+        region. startHz and endHz must be Hz values.
       operationId: searchFrequency
       security:
         - bearerAuth: []
@@ -123,18 +125,18 @@ paths:
               $ref: '#/components/schemas/FrequencySearchRequest'
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/FrequencySearchResponse'
         '400':
-          description: 参数错误
+          description: Invalid request parameters
 
   /api/v1/frequency/footnotes/{footnoteId}:
     get:
       tags: [Frequency]
-      summary: 获取脚注内容
+      summary: Get footnote content
       operationId: getFootnote
       security:
         - bearerAuth: []
@@ -149,24 +151,28 @@ paths:
         - name: versionId
           in: query
           required: true
-          description: 脚注所属版本 ID
+          description: Version ID for the footnote
           schema:
             type: string
             example: v2023
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/FootnoteResponse'
         '404':
-          description: 脚注不存在
+          description: Footnote not found
 
   /api/v1/documents/search:
     get:
       tags: [Document]
-      summary: 文档检索
+      summary: Search documents (relevance ranking)
+      description: >-
+        Supports title search (title only) and full-text search
+        (title/snippet/content/fileName). Results are sorted by relevance and
+        support pagination.
       operationId: searchDocuments
       security:
         - bearerAuth: []
@@ -176,7 +182,7 @@ paths:
           required: false
           schema:
             type: string
-            example: 无线电台 管理
+            example: radio station management
         - name: fullText
           in: query
           required: false
@@ -200,16 +206,61 @@ paths:
             default: 20
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentSearchResponse'
 
+  /api/v1/documents/upload:
+    post:
+      tags: [Document]
+      summary: Upload document (Word/PDF)
+      description: >-
+        Supports common Word extensions (doc/docx/docm/dot/dotx/rtf/wps) and
+        pdf. This endpoint is intended for API testing and is not exposed on
+        the frontend page.
+      operationId: uploadDocument
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Document file (pdf or supported Word format)
+                title:
+                  type: string
+                  description: Optional. Defaults to filename (without extension).
+                snippet:
+                  type: string
+                  description: Optional. Auto-generated from extracted text when omitted.
+                updatedAt:
+                  type: string
+                  description: Optional. Supports YYYY-MM-DD or RFC3339.
+                  example: 2026-04-24
+      responses:
+        '201':
+          description: Upload success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentUploadResponse'
+        '400':
+          description: Invalid request, unsupported file type, or extraction failed
+        '500':
+          description: File save or database write failed
+
   /api/v1/documents/{documentId}/access:
     get:
       tags: [Document]
-      summary: 获取文档访问链接（预览或下载）
+      summary: Get document access URLs (PDF preview / others download)
       operationId: getDocumentAccess
       security:
         - bearerAuth: []
@@ -221,18 +272,18 @@ paths:
             type: string
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentAccessResponse'
         '404':
-          description: 文档不存在
+          description: Document not found
 
   /api/v1/smart/query:
     post:
       tags: [Smart]
-      summary: 智能检索对话
+      summary: Smart query chat
       operationId: smartQuery
       security:
         - bearerAuth: []
@@ -244,7 +295,7 @@ paths:
               $ref: '#/components/schemas/SmartQueryRequest'
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
@@ -253,7 +304,7 @@ paths:
   /api/v1/search/history:
     get:
       tags: [History]
-      summary: 获取查询历史
+      summary: Get search history
       operationId: getSearchHistory
       security:
         - bearerAuth: []
@@ -273,7 +324,7 @@ paths:
             default: 20
       responses:
         '200':
-          description: 成功
+          description: Success
           content:
             application/json:
               schema:
@@ -281,7 +332,7 @@ paths:
 
     post:
       tags: [History]
-      summary: 追加查询历史
+      summary: Append search history
       operationId: appendSearchHistory
       security:
         - bearerAuth: []
@@ -293,12 +344,12 @@ paths:
               $ref: '#/components/schemas/SearchHistoryCreateRequest'
       responses:
         '201':
-          description: 创建成功
+          description: Created
 
   /api/v1/reports:
     post:
       tags: [Report]
-      summary: 发起报告生成（预留）
+      summary: Start report generation (reserved)
       operationId: createReport
       security:
         - bearerAuth: []
@@ -310,11 +361,12 @@ paths:
               $ref: '#/components/schemas/ReportCreateRequest'
       responses:
         '202':
-          description: 已受理
+          description: Accepted
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReportCreateResponse'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -396,12 +448,12 @@ components:
         startHz:
           type: integer
           format: int64
-          description: 起始频率，单位 Hz
+          description: Start frequency in Hz
           example: 108000000
         endHz:
           type: integer
           format: int64
-          description: 终止频率，单位 Hz
+          description: End frequency in Hz
           example: 137000000
 
     FrequencySearchResponse:
@@ -443,11 +495,11 @@ components:
         startHz:
           type: integer
           format: int64
-          description: 起始频率，单位 Hz
+          description: Start frequency in Hz
         endHz:
           type: integer
           format: int64
-          description: 终止频率，单位 Hz
+          description: End frequency in Hz
         primaryServices:
           type: array
           items:
@@ -538,6 +590,20 @@ components:
         downloadUrl:
           type: string
           format: uri
+
+    DocumentUploadResponse:
+      type: object
+      required: [id, title, fileName, updatedAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        fileName:
+          type: string
+        updatedAt:
+          type: string
+          format: date
 
     SmartQueryRequest:
       type: object
@@ -645,7 +711,7 @@ components:
       properties:
         reportType:
           type: string
-          description: 报告类型
+          description: Report type
         filters:
           type: object
           additionalProperties: true
@@ -659,4 +725,3 @@ components:
         status:
           type: string
           enum: [queued]
-

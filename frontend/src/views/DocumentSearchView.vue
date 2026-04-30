@@ -16,6 +16,10 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
 
+function isPdfFile(fileName: string): boolean {
+  return /\.pdf$/i.test(fileName.trim())
+}
+
 async function runSearch(appendHistory = true, nextPage = 1): Promise<void> {
   loading.value = true
   page.value = nextPage
@@ -49,9 +53,16 @@ async function runSearch(appendHistory = true, nextPage = 1): Promise<void> {
 async function openDocument(item: DocumentSearchResult): Promise<void> {
   try {
     const access = await api.getDocumentAccess(item.id)
+    const pdf = isPdfFile(item.fileName)
 
-    if (access.canPreview && access.previewUrl) {
-      window.open(access.previewUrl, '_blank', 'noopener,noreferrer')
+    if (pdf) {
+      const previewTarget = access.previewUrl || access.downloadUrl
+      if (!previewTarget) {
+        ElMessage.warning('该文档当前不可预览也不可下载。')
+        return
+      }
+
+      window.open(previewTarget, '_blank', 'noopener,noreferrer')
       return
     }
 
@@ -65,7 +76,7 @@ async function openDocument(item: DocumentSearchResult): Promise<void> {
       return
     }
 
-    ElMessage.warning('该文档当前不可预览也不可下载。')
+    ElMessage.warning('该文档当前不可下载。')
   } catch (error) {
     const message = error instanceof Error ? error.message : '获取文档访问链接失败。'
     ElMessage.error(message)

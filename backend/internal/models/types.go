@@ -83,6 +83,19 @@ type FrequencySearchRequest struct {
 	EndHz      int64    `json:"endHz"`
 }
 
+type FrequencyServiceOptionsResponse struct {
+	PrimaryServiceNames   []string `json:"primaryServiceNames"`
+	SecondaryServiceNames []string `json:"secondaryServiceNames"`
+}
+
+type FrequencyServiceSearchRequest struct {
+	VersionIDs            []string `json:"versionIds"`
+	RegionIDs             []string `json:"regionIds"`
+	PrimaryServiceNames   []string `json:"primaryServiceNames"`
+	SecondaryServiceNames []string `json:"secondaryServiceNames"`
+	MatchMode             string   `json:"matchMode"`
+}
+
 type FrequencySearchColumn struct {
 	ColumnID  string                    `json:"columnId"`
 	VersionID string                    `json:"versionId"`
@@ -117,6 +130,7 @@ type DocumentDoc struct {
 	PreviewURL  *string `json:"previewUrl" bson:"previewUrl,omitempty"`
 	DownloadURL string  `json:"downloadUrl" bson:"downloadUrl"`
 	Content     string  `json:"content" bson:"content"`
+	StoragePath string  `json:"-" bson:"storagePath,omitempty"`
 }
 
 type DocumentItem struct {
@@ -142,6 +156,13 @@ type DocumentAccessResponse struct {
 	CanPreview  bool    `json:"canPreview"`
 	PreviewURL  *string `json:"previewUrl"`
 	DownloadURL string  `json:"downloadUrl"`
+}
+
+type DocumentUploadResponse struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	FileName  string `json:"fileName"`
+	UpdatedAt string `json:"updatedAt"`
 }
 
 type SmartQueryRequest struct {

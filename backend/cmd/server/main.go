@@ -39,12 +39,12 @@ func main() {
 	collections := db.NewCollections(database)
 	if cfg.SeedOnStart {
 		seedCtx, seedCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		if err := seed.ImportCSVData(seedCtx, collections, cfg.CSVDir); err != nil {
+		if err := seed.ImportSeedData(seedCtx, collections, cfg.CSVDir, cfg.MongoDB); err != nil {
 			seedCancel()
-			log.Fatalf("csv import failed: %v", err)
+			log.Fatalf("seed import failed: %v", err)
 		}
 		seedCancel()
-		log.Printf("csv data imported from %s", cfg.CSVDir)
+		log.Printf("seed data imported from %s", seed.DescribeSeedSource(cfg.CSVDir, cfg.MongoDB))
 	}
 
 	engine := gin.New()

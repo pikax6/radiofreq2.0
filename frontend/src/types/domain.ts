@@ -57,6 +57,21 @@ export interface FrequencySearchRequest {
   endHz: number
 }
 
+export type FrequencyServiceMatchMode = 'any' | 'all'
+
+export interface FrequencyServiceOptionsResponse {
+  primaryServiceNames: string[]
+  secondaryServiceNames: string[]
+}
+
+export interface FrequencyServiceSearchRequest {
+  versionIds: string[]
+  regionIds: string[]
+  primaryServiceNames: string[]
+  secondaryServiceNames: string[]
+  matchMode: FrequencyServiceMatchMode
+}
+
 export interface FrequencySearchResponse {
   columns: FrequencySearchColumn[]
   footnotes: Record<string, Record<string, string>>

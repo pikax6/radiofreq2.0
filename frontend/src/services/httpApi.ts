@@ -3,6 +3,8 @@ import type {
   DocumentSearchRequest,
   DocumentSearchResponse,
   FrequencyRegion,
+  FrequencyServiceOptionsResponse,
+  FrequencyServiceSearchRequest,
   FrequencySearchRequest,
   FrequencySearchResponse,
   LoginRequest,
@@ -133,6 +135,22 @@ export const httpApi = {
 
   searchFrequency(payload: FrequencySearchRequest): Promise<FrequencySearchResponse> {
     return request<FrequencySearchResponse>('/frequency/search', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  getFrequencyServiceOptions(versionIds: string[], regionIds: string[]): Promise<FrequencyServiceOptionsResponse> {
+    return request<FrequencyServiceOptionsResponse>(
+      `/frequency/service-options${toQuery({
+        versionIds: versionIds.join(','),
+        regionIds: regionIds.join(','),
+      })}`,
+    )
+  },
+
+  searchFrequencyByService(payload: FrequencyServiceSearchRequest): Promise<FrequencySearchResponse> {
+    return request<FrequencySearchResponse>('/frequency/search-by-service', {
       method: 'POST',
       body: payload,
     })

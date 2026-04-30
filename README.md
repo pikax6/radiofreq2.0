@@ -5,7 +5,7 @@
 在仓库根目录执行：
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
 启动完成后，打开：

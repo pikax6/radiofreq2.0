@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
@@ -15,6 +18,22 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"radiofreq/backend/internal/models"
 )
+
+type scoredDocument struct {
+	Document models.DocumentDoc
+	Score    int
+}
+
+var supportedDocumentExtensions = map[string]struct{}{
+	".pdf":  {},
+	".doc":  {},
+	".docx": {},
+	".docm": {},
+	".dot":  {},
+	".dotx": {},
+	".rtf":  {},
+	".wps":  {},
+}
 
 func (h *Handler) SearchDocuments(c *gin.Context) {
 	keyword := strings.TrimSpace(c.Query("keyword"))
@@ -35,59 +54,145 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
 	defer cancel()
 
-	textFilter := bson.M{}
-	if keyword != "" {
-		if fullText {
-			textFilter = bson.M{"$text": bson.M{"$search": keyword}}
-		} else {
+	var (
+		total     int64
+		documents []models.DocumentDoc
+		err       error
+	)
+
+	switch {
+	case keyword == "":
+		total, documents, err = h.queryDocuments(ctx, bson.M{}, false, page, pageSize)
+	case fullText:
+		total, documents, err = h.queryDocuments(
+			ctx,
+			bson.M{"$text": bson.M{"$search": keyword}},
+			true,
+			page,
+			pageSize,
+		)
+		if err == nil && total == 0 {
 			pattern := regexp.QuoteMeta(keyword)
-			textFilter = bson.M{"title": primitive.Regex{Pattern: pattern, Options: "i"}}
+			fallbackFilter := bson.M{
+				"$or": []bson.M{
+					{"title": primitive.Regex{Pattern: pattern, Options: "i"}},
+					{"snippet": primitive.Regex{Pattern: pattern, Options: "i"}},
+					{"content": primitive.Regex{Pattern: pattern, Options: "i"}},
+					{"fileName": primitive.Regex{Pattern: pattern, Options: "i"}},
+				},
+			}
+			total, documents, err = h.queryDocumentsByRelevance(ctx, fallbackFilter, keyword, page, pageSize, scoreFullTextRelevance)
 		}
+	default:
+		pattern := regexp.QuoteMeta(keyword)
+		titleFilter := bson.M{"title": primitive.Regex{Pattern: pattern, Options: "i"}}
+		total, documents, err = h.queryDocumentsByRelevance(ctx, titleFilter, keyword, page, pageSize, func(document models.DocumentDoc, query string) int {
+			return scoreTitleRelevance(document.Title, query)
+		})
 	}
 
-	total, documents, err := h.queryDocuments(ctx, textFilter, fullText && keyword != "", page, pageSize)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to search documents"})
 		return
 	}
 
-	// MongoDB 原生 text index 对中文分词命中不稳定，若全文检索无结果则退化到字段正则匹配。
-	if fullText && keyword != "" && total == 0 && containsHan(keyword) {
-		pattern := regexp.QuoteMeta(keyword)
-		fallbackFilter := bson.M{
-			"$or": []bson.M{
-				{"title": primitive.Regex{Pattern: pattern, Options: "i"}},
-				{"snippet": primitive.Regex{Pattern: pattern, Options: "i"}},
-				{"content": primitive.Regex{Pattern: pattern, Options: "i"}},
-				{"fileName": primitive.Regex{Pattern: pattern, Options: "i"}},
-			},
-		}
-
-		total, documents, err = h.queryDocuments(ctx, fallbackFilter, false, page, pageSize)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to search documents"})
-			return
-		}
-	}
-
-	items := make([]models.DocumentItem, 0, len(documents))
-	for _, document := range documents {
-		items = append(items, models.DocumentItem{
-			ID:          document.ID,
-			Title:       document.Title,
-			FileName:    document.FileName,
-			Snippet:     document.Snippet,
-			UpdatedAt:   document.UpdatedAt,
-			PreviewURL:  document.PreviewURL,
-			DownloadURL: document.DownloadURL,
-		})
-	}
+	items := buildDocumentItems(documents)
 
 	c.JSON(http.StatusOK, models.DocumentSearchResponse{
 		Items:    items,
 		Total:    total,
 		Page:     page,
 		PageSize: pageSize,
+	})
+}
+
+func (h *Handler) UploadDocument(c *gin.Context) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		badRequest(c, "file is required")
+		return
+	}
+
+	originalName := filepath.Base(strings.TrimSpace(fileHeader.Filename))
+	if originalName == "" || originalName == "." || originalName == string(filepath.Separator) {
+		badRequest(c, "invalid file name")
+		return
+	}
+
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(originalName)))
+	if _, exists := supportedDocumentExtensions[ext]; !exists {
+		badRequest(c, "unsupported file type; only pdf/word documents are allowed")
+		return
+	}
+
+	title := strings.TrimSpace(c.PostForm("title"))
+	if title == "" {
+		title = strings.TrimSpace(strings.TrimSuffix(originalName, filepath.Ext(originalName)))
+	}
+	if title == "" {
+		title = originalName
+	}
+
+	snippet := strings.TrimSpace(c.PostForm("snippet"))
+	updatedAt, err := normalizeUpdatedAt(c.PostForm("updatedAt"))
+	if err != nil {
+		badRequest(c, "updatedAt must be YYYY-MM-DD or RFC3339")
+		return
+	}
+
+	documentID := "doc-" + primitive.NewObjectID().Hex()
+	uploadDir := filepath.Join(h.Cfg.CSVDir, "uploads")
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to prepare upload directory"})
+		return
+	}
+
+	storedFileName := documentID + ext
+	storedPath := filepath.Join(uploadDir, storedFileName)
+	if err := c.SaveUploadedFile(fileHeader, storedPath); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to save uploaded file"})
+		return
+	}
+
+	extractedText, err := extractDocumentText(storedPath, ext)
+	if err != nil {
+		_ = os.Remove(storedPath)
+		c.JSON(http.StatusBadRequest, gin.H{"message": "failed to extract searchable text from document"})
+		return
+	}
+
+	if snippet == "" {
+		snippet = buildSnippetFromExtractedText(extractedText, title)
+	}
+
+	searchableContent := extractedText
+
+	document := models.DocumentDoc{
+		ID:          documentID,
+		Title:       title,
+		FileName:    originalName,
+		Snippet:     snippet,
+		UpdatedAt:   updatedAt,
+		PreviewURL:  nil,
+		DownloadURL: "",
+		Content:     searchableContent,
+		StoragePath: storedPath,
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
+	defer cancel()
+
+	if _, err := h.Cols.Documents.InsertOne(ctx, document); err != nil {
+		_ = os.Remove(storedPath)
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to create document"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, models.DocumentUploadResponse{
+		ID:        document.ID,
+		Title:     document.Title,
+		FileName:  document.FileName,
+		UpdatedAt: document.UpdatedAt,
 	})
 }
 
@@ -103,19 +208,20 @@ func (h *Handler) GetDocumentAccess(c *gin.Context) {
 
 	var document models.DocumentDoc
 	if err := h.Cols.Documents.FindOne(ctx, bson.M{"id": documentID}).Decode(&document); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"message": "文档不存在"})
+		c.JSON(http.StatusNotFound, gin.H{"message": "document not found"})
 		return
 	}
 
+	baseURL := h.resolvePublicBaseURLFromRequest(c)
 	expiresAt := time.Now().UTC().Add(time.Duration(h.Cfg.TempURLTTLMinutes) * time.Minute)
-	downloadURL := h.buildTemporaryURL(document.ID, "download", expiresAt)
+	downloadURL := h.buildTemporaryURLWithBaseURL(baseURL, document.ID, "download", expiresAt)
 
 	var previewURL *string
 	canPreview := false
-	if document.PreviewURL != nil && strings.TrimSpace(*document.PreviewURL) != "" {
-		canPreview = true
-		url := h.buildTemporaryURL(document.ID, "preview", expiresAt)
+	if isPDFFileName(document.FileName) {
+		url := h.buildTemporaryURLWithBaseURL(baseURL, document.ID, "preview", expiresAt)
 		previewURL = &url
+		canPreview = true
 	}
 
 	response := models.DocumentAccessResponse{
@@ -166,11 +272,207 @@ func (h *Handler) queryDocuments(
 	return total, documents, nil
 }
 
-func containsHan(input string) bool {
-	for _, r := range input {
-		if unicode.Is(unicode.Han, r) {
-			return true
+func (h *Handler) queryDocumentsByRelevance(
+	ctx context.Context,
+	filter bson.M,
+	keyword string,
+	page int64,
+	pageSize int64,
+	scoreFunc func(document models.DocumentDoc, keyword string) int,
+) (int64, []models.DocumentDoc, error) {
+	documents, err := h.loadDocumentsByFilter(ctx, filter)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	scored := make([]scoredDocument, 0, len(documents))
+	for _, document := range documents {
+		score := scoreFunc(document, keyword)
+		if score <= 0 {
+			continue
+		}
+
+		scored = append(scored, scoredDocument{Document: document, Score: score})
+	}
+
+	sortScoredDocuments(scored)
+
+	sortedDocuments := make([]models.DocumentDoc, 0, len(scored))
+	for _, item := range scored {
+		sortedDocuments = append(sortedDocuments, item.Document)
+	}
+
+	total := int64(len(sortedDocuments))
+	paged := paginateDocuments(sortedDocuments, page, pageSize)
+	return total, paged, nil
+}
+
+func (h *Handler) loadDocumentsByFilter(ctx context.Context, filter bson.M) ([]models.DocumentDoc, error) {
+	cursor, err := h.Cols.Documents.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "updatedAt", Value: -1}}))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	documents := make([]models.DocumentDoc, 0)
+	if err := cursor.All(ctx, &documents); err != nil {
+		return nil, err
+	}
+
+	return documents, nil
+}
+
+func sortScoredDocuments(items []scoredDocument) {
+	sort.Slice(items, func(i int, j int) bool {
+		if items[i].Score != items[j].Score {
+			return items[i].Score > items[j].Score
+		}
+
+		timeCmp := compareUpdatedAt(items[i].Document.UpdatedAt, items[j].Document.UpdatedAt)
+		if timeCmp != 0 {
+			return timeCmp > 0
+		}
+
+		return items[i].Document.ID < items[j].Document.ID
+	})
+}
+
+func compareUpdatedAt(left string, right string) int {
+	leftTime, leftOK := parseDocumentTime(left)
+	rightTime, rightOK := parseDocumentTime(right)
+
+	if leftOK && rightOK {
+		if leftTime.After(rightTime) {
+			return 1
+		}
+		if leftTime.Before(rightTime) {
+			return -1
+		}
+		return 0
+	}
+
+	if left > right {
+		return 1
+	}
+	if left < right {
+		return -1
+	}
+	return 0
+}
+
+func parseDocumentTime(value string) (time.Time, bool) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return time.Time{}, false
+	}
+
+	layouts := []string{time.RFC3339, "2006-01-02", "2006-01-02 15:04:05"}
+	for _, layout := range layouts {
+		if parsed, err := time.Parse(layout, trimmed); err == nil {
+			return parsed, true
 		}
 	}
-	return false
+
+	return time.Time{}, false
+}
+
+func paginateDocuments(documents []models.DocumentDoc, page int64, pageSize int64) []models.DocumentDoc {
+	if len(documents) == 0 {
+		return []models.DocumentDoc{}
+	}
+
+	start := int((page - 1) * pageSize)
+	if start >= len(documents) {
+		return []models.DocumentDoc{}
+	}
+
+	end := start + int(pageSize)
+	if end > len(documents) {
+		end = len(documents)
+	}
+
+	return documents[start:end]
+}
+
+func buildDocumentItems(documents []models.DocumentDoc) []models.DocumentItem {
+	items := make([]models.DocumentItem, 0, len(documents))
+	for _, document := range documents {
+		items = append(items, models.DocumentItem{
+			ID:          document.ID,
+			Title:       document.Title,
+			FileName:    document.FileName,
+			Snippet:     document.Snippet,
+			UpdatedAt:   document.UpdatedAt,
+			PreviewURL:  document.PreviewURL,
+			DownloadURL: document.DownloadURL,
+		})
+	}
+	return items
+}
+
+func scoreTitleRelevance(title string, keyword string) int {
+	return scoreTextRelevance(title, keyword, 320, 180, 140, 50)
+}
+
+func scoreFullTextRelevance(document models.DocumentDoc, keyword string) int {
+	score := 0
+	score += scoreTextRelevance(document.Title, keyword, 260, 140, 120, 45)
+	score += scoreTextRelevance(document.FileName, keyword, 180, 100, 90, 30)
+	score += scoreTextRelevance(document.Snippet, keyword, 110, 60, 70, 15)
+	score += scoreTextRelevance(document.Content, keyword, 40, 20, 30, 4)
+	return score
+}
+
+func scoreTextRelevance(text string, keyword string, exactBoost int, prefixBoost int, positionBase int, countWeight int) int {
+	lowerText := strings.ToLower(strings.TrimSpace(text))
+	lowerKeyword := strings.ToLower(strings.TrimSpace(keyword))
+	if lowerText == "" || lowerKeyword == "" {
+		return 0
+	}
+
+	position := strings.Index(lowerText, lowerKeyword)
+	if position < 0 {
+		return 0
+	}
+
+	score := 100
+	if lowerText == lowerKeyword {
+		score += exactBoost
+	}
+	if strings.HasPrefix(lowerText, lowerKeyword) {
+		score += prefixBoost
+	}
+
+	positionScore := positionBase - position
+	if positionScore < 1 {
+		positionScore = 1
+	}
+	score += positionScore
+
+	count := strings.Count(lowerText, lowerKeyword)
+	score += count * countWeight
+
+	return score
+}
+
+func normalizeUpdatedAt(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Now().UTC().Format("2006-01-02"), nil
+	}
+
+	if parsed, err := time.Parse("2006-01-02", trimmed); err == nil {
+		return parsed.Format("2006-01-02"), nil
+	}
+
+	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return parsed.Format("2006-01-02"), nil
+	}
+
+	return "", fmt.Errorf("invalid updatedAt")
+}
+
+func isPDFFileName(fileName string) bool {
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(strings.TrimSpace(fileName))))
+	return ext == ".pdf"
 }
