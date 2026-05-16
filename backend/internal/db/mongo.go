@@ -11,13 +11,15 @@ import (
 )
 
 type Collections struct {
-	Users       *mongo.Collection
-	Versions    *mongo.Collection
-	Regions     *mongo.Collection
-	Footnotes   *mongo.Collection
-	Allocations *mongo.Collection
-	Documents   *mongo.Collection
-	Histories   *mongo.Collection
+	Users            *mongo.Collection
+	Versions         *mongo.Collection
+	Regions          *mongo.Collection
+	Footnotes        *mongo.Collection
+	Allocations      *mongo.Collection
+	Documents        *mongo.Collection
+	Histories        *mongo.Collection
+	PermissionGroups *mongo.Collection
+	AuditLogs        *mongo.Collection
 }
 
 func Connect(ctx context.Context, mongoURI string, dbName string) (*mongo.Client, *mongo.Database, error) {
@@ -39,12 +41,14 @@ func Connect(ctx context.Context, mongoURI string, dbName string) (*mongo.Client
 
 func NewCollections(database *mongo.Database) *Collections {
 	return &Collections{
-		Users:       database.Collection("users"),
-		Versions:    database.Collection("versions"),
-		Regions:     database.Collection("regions"),
-		Footnotes:   database.Collection("footnotes"),
-		Allocations: database.Collection("allocations"),
-		Documents:   database.Collection("documents"),
-		Histories:   database.Collection("search_histories"),
+		Users:            database.Collection("users"),
+		Versions:         database.Collection("versions"),
+		Regions:          database.Collection("regions"),
+		Footnotes:        database.Collection("footnotes"),
+		Allocations:      database.Collection("allocations"),
+		Documents:        database.Collection("documents"),
+		Histories:        database.Collection("search_histories"),
+		PermissionGroups: database.Collection("permission_groups"),
+		AuditLogs:        database.Collection("audit_logs"),
 	}
 }

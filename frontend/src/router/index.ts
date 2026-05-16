@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+﻿import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { pinia } from '@/stores/pinia'
 
@@ -29,6 +29,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '频率检索' },
       },
       {
+        path: 'footnotes',
+        name: 'footnotes',
+        component: () => import('@/views/FootnoteSearchView.vue'),
+        meta: { title: '脚注检索' },
+      },
+      {
         path: 'documents',
         name: 'documents',
         component: () => import('@/views/DocumentSearchView.vue'),
@@ -45,6 +51,36 @@ const routes: RouteRecordRaw[] = [
         name: 'reports',
         component: () => import('@/views/ReportView.vue'),
         meta: { title: '报告生成' },
+      },
+      {
+        path: 'admin',
+        name: 'admin',
+        component: () => import('@/views/admin/AdminDashboardView.vue'),
+        meta: { title: '管理后台' },
+      },
+      {
+        path: 'admin/users',
+        name: 'admin-users',
+        component: () => import('@/views/admin/AdminUsersView.vue'),
+        meta: { title: '用户管理', permission: 'user:view' },
+      },
+      {
+        path: 'admin/groups',
+        name: 'admin-groups',
+        component: () => import('@/views/admin/AdminGroupsView.vue'),
+        meta: { title: '权限组', permission: 'group:view' },
+      },
+      {
+        path: 'admin/documents',
+        name: 'admin-documents',
+        component: () => import('@/views/admin/AdminDocumentsView.vue'),
+        meta: { title: '文档管理', permission: 'document:view' },
+      },
+      {
+        path: 'admin/audit-logs',
+        name: 'admin-audit-logs',
+        component: () => import('@/views/admin/AdminAuditLogsView.vue'),
+        meta: { title: '审计日志', permission: 'audit:view' },
       },
       {
         path: 'profile',
@@ -86,6 +122,10 @@ router.beforeEach(async (to) => {
     }
   }
 
+  const requiredPermission = typeof to.meta.permission === 'string' ? to.meta.permission : ''
+  if (requiredPermission && !authStore.can(requiredPermission)) {
+    return { name: 'dashboard' }
+  }
   if (to.name === 'login' && authStore.isAuthenticated) {
     return { name: 'dashboard' }
   }
@@ -99,4 +139,7 @@ router.afterEach((to) => {
 })
 
 export default router
+
+
+
 

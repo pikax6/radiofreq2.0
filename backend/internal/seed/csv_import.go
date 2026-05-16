@@ -15,6 +15,7 @@ import (
 
 	"radiofreq/backend/internal/db"
 	"radiofreq/backend/internal/models"
+	"radiofreq/backend/internal/service"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -69,8 +70,13 @@ func ImportCSVData(ctx context.Context, cols *db.Collections, csvDir string) err
 	if err := clearCollections(ctx, cols); err != nil {
 		return err
 	}
+	groups := defaultPermissionGroups()
+	users = ensureDefaultAdmin(users)
 
 	if err := insertCollection(ctx, cols.Users, toAnySlice(users)); err != nil {
+		return err
+	}
+	if err := insertCollection(ctx, cols.PermissionGroups, toAnySlice(groups)); err != nil {
 		return err
 	}
 	if err := insertCollection(ctx, cols.Versions, toAnySlice(versions)); err != nil {
@@ -553,12 +559,14 @@ func fileExists(path string) bool {
 func clearCollections(ctx context.Context, cols *db.Collections) error {
 	collections := []*mongo.Collection{
 		cols.Users,
+		cols.PermissionGroups,
 		cols.Versions,
 		cols.Regions,
 		cols.Footnotes,
 		cols.Allocations,
 		cols.Documents,
 		cols.Histories,
+		cols.AuditLogs,
 	}
 
 	for _, collection := range collections {
@@ -589,6 +597,18 @@ func ensureIndexes(ctx context.Context, cols *db.Collections) error {
 	}); err != nil {
 		return fmt.Errorf("create users index: %w", err)
 	}
+	if _, err := cols.PermissionGroups.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "id", Value: 1}},
+		Options: options.Index().SetUnique(true),
+	}); err != nil {
+		return fmt.Errorf("create permission groups id index: %w", err)
+	}
+	if _, err := cols.PermissionGroups.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys:    bson.D{{Key: "name", Value: 1}},
+		Options: options.Index().SetUnique(true),
+	}); err != nil {
+		return fmt.Errorf("create permission groups name index: %w", err)
+	}
 
 	if _, err := cols.Documents.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{
@@ -605,6 +625,11 @@ func ensureIndexes(ctx context.Context, cols *db.Collections) error {
 		Keys: bson.D{{Key: "userId", Value: 1}, {Key: "createdAt", Value: -1}},
 	}); err != nil {
 		return fmt.Errorf("create histories index: %w", err)
+	}
+	if _, err := cols.AuditLogs.Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "createdAt", Value: -1}},
+	}); err != nil {
+		return fmt.Errorf("create audit logs index: %w", err)
 	}
 
 	if _, err := cols.Regions.Indexes().CreateOne(ctx, mongo.IndexModel{
@@ -636,12 +661,30 @@ func readUsers(path string) ([]models.UserDoc, error) {
 
 	result := make([]models.UserDoc, 0, len(records))
 	for _, record := range records {
+		password := record["password"]
+		if password != "" && !service.IsPasswordHash(password) {
+			hashed, err := service.HashPassword(password)
+			if err != nil {
+				return nil, err
+			}
+			password = hashed
+		}
+		groupIDs := parseCSVList(record["groupIds"])
+		if len(groupIDs) == 0 && strings.EqualFold(strings.TrimSpace(record["role"]), "admin") {
+			groupIDs = []string{"super_admin"}
+		}
+		status := strings.TrimSpace(record["status"])
+		if status == "" {
+			status = "active"
+		}
 		result = append(result, models.UserDoc{
 			ID:          record["id"],
 			Username:    record["username"],
-			Password:    record["password"],
+			Password:    password,
 			DisplayName: record["displayName"],
 			Role:        record["role"],
+			GroupIDs:    groupIDs,
+			Status:      status,
 			AvatarURL:   nullableString(record["avatarUrl"]),
 		})
 	}
@@ -770,15 +813,13 @@ func readDocuments(path string) ([]models.DocumentDoc, error) {
 	result := make([]models.DocumentDoc, 0, len(records))
 	for _, record := range records {
 		result = append(result, models.DocumentDoc{
-			ID:          record["id"],
-			Title:       record["title"],
-			FileName:    record["fileName"],
-			Snippet:     record["snippet"],
-			UpdatedAt:   record["updatedAt"],
-			PreviewURL:  nullableString(record["previewUrl"]),
-			DownloadURL: record["downloadUrl"],
-			Content:     record["content"],
-			StoragePath: record["storagePath"],
+			ID:         record["id"],
+			Title:      record["title"],
+			FileName:   record["fileName"],
+			Snippet:    record["snippet"],
+			UpdatedAt:  record["updatedAt"],
+			Content:    record["content"],
+			StorageKey: record["storageKey"],
 		})
 	}
 

@@ -1,11 +1,41 @@
-export interface UserProfile {
+﻿export interface UserProfile {
   id: string
   username: string
   displayName: string
   role: string
+  groupIds: string[]
+  status: string
+  permissions: string[]
   avatarUrl?: string
 }
 
+export interface PermissionGroup {
+  id: string
+  name: string
+  description: string
+  permissions: string[]
+  builtIn: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminListResponse<T> {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface AuditLogItem {
+  id: string
+  actorId: string
+  actorName: string
+  action: string
+  resource: string
+  resourceId: string
+  payload: Record<string, unknown>
+  createdAt: string
+}
 export interface LoginRequest {
   username: string
   password: string
@@ -77,11 +107,59 @@ export interface FrequencySearchResponse {
   footnotes: Record<string, Record<string, string>>
 }
 
+export interface FootnoteSearchItem {
+  id: string
+  versionId: string
+  content: string
+}
+
+export interface FootnoteSearchResponse {
+  items: FootnoteSearchItem[]
+}
+
+export interface FootnoteRelatedFrequency {
+  versionId: string
+  regionId: string
+  regionName: string
+  startHz: number
+  endHz: number
+  label: string
+}
+
+export interface FootnoteRelatedItem {
+  id: string
+  versionId: string
+  versionName: string
+  content: string
+  relatedFrequencies: FootnoteRelatedFrequency[]
+  relatedFootnoteIds: string[]
+}
+
+export interface FootnoteRelatedResponse {
+  items: FootnoteRelatedItem[]
+}
 export interface FrequencyHistoryPayload {
   versionIds: string[]
   regionIds: string[]
   startHz: number
   endHz: number
+}
+
+export interface FrequencyServiceHistoryPayload {
+  versionIds: string[]
+  regionIds: string[]
+  primaryServiceNames: string[]
+  secondaryServiceNames: string[]
+  matchMode: FrequencyServiceMatchMode
+}
+
+export interface FootnoteSearchHistoryPayload {
+  versionId: string
+  keyword: string
+}
+
+export interface FootnoteRelationHistoryPayload {
+  footnoteId: string
 }
 
 export interface DocumentHistoryPayload {
@@ -100,6 +178,27 @@ export type QueryHistoryItem =
       title: string
       createdAt: string
       payload: FrequencyHistoryPayload
+    }
+  | {
+      id: string
+      type: 'frequency-service'
+      title: string
+      createdAt: string
+      payload: FrequencyServiceHistoryPayload
+    }
+  | {
+      id: string
+      type: 'footnote'
+      title: string
+      createdAt: string
+      payload: FootnoteSearchHistoryPayload
+    }
+  | {
+      id: string
+      type: 'footnote-relations'
+      title: string
+      createdAt: string
+      payload: FootnoteRelationHistoryPayload
     }
   | {
       id: string
@@ -173,6 +272,26 @@ export interface SearchHistoryResponse {
 export interface SearchHistoryCreateRequest {
   type: QueryHistoryItem['type']
   title: string
-  payload: FrequencyHistoryPayload | DocumentHistoryPayload | SmartHistoryPayload
+  payload:
+    | FrequencyHistoryPayload
+    | FrequencyServiceHistoryPayload
+    | FootnoteSearchHistoryPayload
+    | FootnoteRelationHistoryPayload
+    | DocumentHistoryPayload
+    | SmartHistoryPayload
 }
 
+
+
+
+
+
+export interface AdminDocumentItem extends DocumentSearchResult {
+  content: string
+  storageKey?: string
+  fileSize?: number
+  contentType?: string
+  uploadedBy?: string
+  createdAt?: string
+  deletedAt?: string
+}

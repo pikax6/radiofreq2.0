@@ -25,10 +25,19 @@ func ImportSeedData(ctx context.Context, cols *db.Collections, dataDir string, d
 		return err
 	}
 	if imported {
-		return nil
+		if err := EnsureBootstrapData(ctx, cols); err != nil {
+			return err
+		}
+		return exportDatabaseDump(ctx, cols, dataDir, dbName)
 	}
 
-	return ImportCSVData(ctx, cols, dataDir)
+	if err := ImportCSVData(ctx, cols, dataDir); err != nil {
+		return err
+	}
+	if err := EnsureBootstrapData(ctx, cols); err != nil {
+		return err
+	}
+	return exportDatabaseDump(ctx, cols, dataDir, dbName)
 }
 
 func importDatabaseDump(ctx context.Context, cols *db.Collections, dataDir string, dbName string) (bool, error) {
@@ -39,12 +48,14 @@ func importDatabaseDump(ctx context.Context, cols *db.Collections, dataDir strin
 
 	collections := []dumpCollection{
 		{Name: "users", Collection: cols.Users},
+		{Name: "permission_groups", Collection: cols.PermissionGroups},
 		{Name: "versions", Collection: cols.Versions},
 		{Name: "regions", Collection: cols.Regions},
 		{Name: "footnotes", Collection: cols.Footnotes},
 		{Name: "allocations", Collection: cols.Allocations},
 		{Name: "documents", Collection: cols.Documents},
 		{Name: "search_histories", Collection: cols.Histories},
+		{Name: "audit_logs", Collection: cols.AuditLogs},
 	}
 
 	if err := clearCollections(ctx, cols); err != nil {
@@ -72,6 +83,61 @@ func importDatabaseDump(ctx context.Context, cols *db.Collections, dataDir strin
 	}
 
 	return true, nil
+}
+
+func exportDatabaseDump(ctx context.Context, cols *db.Collections, dataDir string, dbName string) error {
+	dbDumpDir := filepath.Join(dataDir, "dbdump", dbName)
+	if err := os.MkdirAll(dbDumpDir, 0o755); err != nil {
+		return fmt.Errorf("create dump dir: %w", err)
+	}
+
+	collections := []dumpCollection{
+		{Name: "users", Collection: cols.Users},
+		{Name: "permission_groups", Collection: cols.PermissionGroups},
+		{Name: "versions", Collection: cols.Versions},
+		{Name: "regions", Collection: cols.Regions},
+		{Name: "footnotes", Collection: cols.Footnotes},
+		{Name: "allocations", Collection: cols.Allocations},
+		{Name: "documents", Collection: cols.Documents},
+		{Name: "search_histories", Collection: cols.Histories},
+		{Name: "audit_logs", Collection: cols.AuditLogs},
+	}
+
+	for _, item := range collections {
+		cursor, err := item.Collection.Find(ctx, bson.M{})
+		if err != nil {
+			return fmt.Errorf("export %s: %w", item.Name, err)
+		}
+
+		payload := make([]byte, 0)
+		for cursor.Next(ctx) {
+			raw := cursor.Current
+			payload = append(payload, raw...)
+		}
+		if err := cursor.Err(); err != nil {
+			_ = cursor.Close(ctx)
+			return fmt.Errorf("iterate %s: %w", item.Name, err)
+		}
+		if err := cursor.Close(ctx); err != nil {
+			return fmt.Errorf("close %s cursor: %w", item.Name, err)
+		}
+
+		if err := os.WriteFile(filepath.Join(dbDumpDir, item.Name+".bson"), payload, 0o644); err != nil {
+			return fmt.Errorf("write %s bson: %w", item.Name, err)
+		}
+
+		metadata := fmt.Sprintf(`{"indexes":[],"collectionName":"%s","type":"collection"}`+"\n", item.Name)
+		if err := os.WriteFile(filepath.Join(dbDumpDir, item.Name+".metadata.json"), []byte(metadata), 0o644); err != nil {
+			return fmt.Errorf("write %s metadata: %w", item.Name, err)
+		}
+	}
+
+	prelude := `{"ServerVersion":"seed-export","ToolVersion":"radiofreq"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dbDumpDir, "prelude.json"), []byte(prelude), 0o644); err != nil {
+		return fmt.Errorf("write dump prelude: %w", err)
+	}
+
+	return nil
 }
 
 func readBSONDocuments(path string) ([]any, error) {

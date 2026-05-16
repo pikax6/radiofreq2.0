@@ -1,3 +1,4 @@
-id,username,password,displayName,role,avatarUrl
-u-inspector-01,inspector01,radio123,监管员 李明,监管机构用户,
-u-agency-01,agency_demo,agency123,机构用户 演示账号,机构用户,
+id,username,password,displayName,role,avatarUrl,groupIds,status
+u-admin,admin,admin123,系统管理员,admin,,super_admin,active
+u-inspector-01,inspector01,radio123,监管员 李明,user,,viewer,active
+u-agency-01,agency_demo,agency123,机构用户 演示账号,user,,viewer,active

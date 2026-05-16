@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"radiofreq/backend/internal/middleware"
 	"radiofreq/backend/internal/models"
 )
 
@@ -62,30 +64,30 @@ func (h *Handler) SearchDocuments(c *gin.Context) {
 
 	switch {
 	case keyword == "":
-		total, documents, err = h.queryDocuments(ctx, bson.M{}, false, page, pageSize)
+		total, documents, err = h.queryDocuments(ctx, activeDocumentFilter(), false, page, pageSize)
 	case fullText:
 		total, documents, err = h.queryDocuments(
 			ctx,
-			bson.M{"$text": bson.M{"$search": keyword}},
+			mergeDocumentFilter(bson.M{"$text": bson.M{"$search": keyword}}),
 			true,
 			page,
 			pageSize,
 		)
 		if err == nil && total == 0 {
 			pattern := regexp.QuoteMeta(keyword)
-			fallbackFilter := bson.M{
+			fallbackFilter := mergeDocumentFilter(bson.M{
 				"$or": []bson.M{
 					{"title": primitive.Regex{Pattern: pattern, Options: "i"}},
 					{"snippet": primitive.Regex{Pattern: pattern, Options: "i"}},
 					{"content": primitive.Regex{Pattern: pattern, Options: "i"}},
 					{"fileName": primitive.Regex{Pattern: pattern, Options: "i"}},
 				},
-			}
+			})
 			total, documents, err = h.queryDocumentsByRelevance(ctx, fallbackFilter, keyword, page, pageSize, scoreFullTextRelevance)
 		}
 	default:
 		pattern := regexp.QuoteMeta(keyword)
-		titleFilter := bson.M{"title": primitive.Regex{Pattern: pattern, Options: "i"}}
+		titleFilter := mergeDocumentFilter(bson.M{"title": primitive.Regex{Pattern: pattern, Options: "i"}})
 		total, documents, err = h.queryDocumentsByRelevance(ctx, titleFilter, keyword, page, pageSize, func(document models.DocumentDoc, query string) int {
 			return scoreTitleRelevance(document.Title, query)
 		})
@@ -141,31 +143,47 @@ func (h *Handler) UploadDocument(c *gin.Context) {
 	}
 
 	documentID := "doc-" + primitive.NewObjectID().Hex()
-	uploadDir := filepath.Join(h.Cfg.CSVDir, "uploads")
-	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to prepare upload directory"})
-		return
-	}
+	storageKey := documentStorageKey(documentID, ext)
 
-	storedFileName := documentID + ext
-	storedPath := filepath.Join(uploadDir, storedFileName)
-	if err := c.SaveUploadedFile(fileHeader, storedPath); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to save uploaded file"})
-		return
-	}
-
-	extractedText, err := extractDocumentText(storedPath, ext)
+	tempDir, err := os.MkdirTemp("", "radiofreq-document-*")
 	if err != nil {
-		_ = os.Remove(storedPath)
-		c.JSON(http.StatusBadRequest, gin.H{"message": "failed to extract searchable text from document"})
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to prepare upload workspace"})
 		return
+	}
+	defer os.RemoveAll(tempDir)
+
+	tempPath := filepath.Join(tempDir, documentID+ext)
+	if err := c.SaveUploadedFile(fileHeader, tempPath); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to receive uploaded file"})
+		return
+	}
+
+	extractedText, err := extractDocumentText(tempPath, h.Cfg.MarkItDownCommand)
+	if err != nil {
+		log.Printf("document text extraction failed for %s: %v", originalName, err)
+		extractedText = buildFallbackDocumentContent(title, originalName, snippet)
+		if snippet == "" {
+			snippet = "全文提取失败，已使用文件名和标题建立基础索引。"
+		}
 	}
 
 	if snippet == "" {
 		snippet = buildSnippetFromExtractedText(extractedText, title)
 	}
 
-	searchableContent := extractedText
+	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
+	defer cancel()
+
+	if err := h.uploadDocumentObject(ctx, storageKey, tempPath, ext); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to store uploaded file"})
+		return
+	}
+	stat, err := os.Stat(tempPath)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to inspect uploaded file"})
+		return
+	}
+	userID, _ := middleware.CurrentUserID(c)
 
 	document := models.DocumentDoc{
 		ID:          documentID,
@@ -173,17 +191,15 @@ func (h *Handler) UploadDocument(c *gin.Context) {
 		FileName:    originalName,
 		Snippet:     snippet,
 		UpdatedAt:   updatedAt,
-		PreviewURL:  nil,
-		DownloadURL: "",
-		Content:     searchableContent,
-		StoragePath: storedPath,
+		Content:     extractedText,
+		StorageKey:  storageKey,
+		FileSize:    stat.Size(),
+		ContentType: documentContentType(tempPath, ext),
+		UploadedBy:  userID,
+		CreatedAt:   time.Now().UTC(),
 	}
 
-	ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout())
-	defer cancel()
-
 	if _, err := h.Cols.Documents.InsertOne(ctx, document); err != nil {
-		_ = os.Remove(storedPath)
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "failed to create document"})
 		return
 	}
@@ -398,13 +414,11 @@ func buildDocumentItems(documents []models.DocumentDoc) []models.DocumentItem {
 	items := make([]models.DocumentItem, 0, len(documents))
 	for _, document := range documents {
 		items = append(items, models.DocumentItem{
-			ID:          document.ID,
-			Title:       document.Title,
-			FileName:    document.FileName,
-			Snippet:     document.Snippet,
-			UpdatedAt:   document.UpdatedAt,
-			PreviewURL:  document.PreviewURL,
-			DownloadURL: document.DownloadURL,
+			ID:        document.ID,
+			Title:     document.Title,
+			FileName:  document.FileName,
+			Snippet:   document.Snippet,
+			UpdatedAt: document.UpdatedAt,
 		})
 	}
 	return items
@@ -475,4 +489,16 @@ func normalizeUpdatedAt(raw string) (string, error) {
 func isPDFFileName(fileName string) bool {
 	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(strings.TrimSpace(fileName))))
 	return ext == ".pdf"
+}
+
+func activeDocumentFilter() bson.M {
+	return bson.M{"deletedAt": bson.M{"$exists": false}}
+}
+
+func mergeDocumentFilter(filter bson.M) bson.M {
+	merged := activeDocumentFilter()
+	for key, value := range filter {
+		merged[key] = value
+	}
+	return merged
 }

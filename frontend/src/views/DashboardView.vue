@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ChatDotRound, Clock, Position } from '@element-plus/icons-vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -17,6 +17,9 @@ const userName = computed(() => authStore.user?.displayName ?? '用户')
 
 function formatType(type: QueryHistoryItem['type']): string {
   if (type === 'frequency') return '频率检索'
+  if (type === 'frequency-service') return '业务检索'
+  if (type === 'footnote') return '脚注检索'
+  if (type === 'footnote-relations') return '脚注关联'
   if (type === 'document') return '文档检索'
   return '智能检索'
 }
@@ -35,6 +38,24 @@ async function openHistory(item: QueryHistoryItem): Promise<void> {
   if (item.type === 'frequency') {
     queryStore.preloadFrequency(item.payload)
     await router.push('/frequency')
+    return
+  }
+
+  if (item.type === 'frequency-service') {
+    queryStore.preloadFrequencyService(item.payload)
+    await router.push('/frequency')
+    return
+  }
+
+  if (item.type === 'footnote') {
+    queryStore.preloadFootnote(item.payload)
+    await router.push('/footnotes')
+    return
+  }
+
+  if (item.type === 'footnote-relations') {
+    queryStore.preloadFootnoteRelation(item.payload)
+    await router.push('/footnotes')
     return
   }
 
@@ -132,4 +153,5 @@ onMounted(async () => {
     </section>
   </div>
 </template>
+
 

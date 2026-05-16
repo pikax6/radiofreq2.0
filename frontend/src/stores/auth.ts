@@ -1,4 +1,4 @@
-import { defineStore } from 'pinia'
+﻿import { defineStore } from 'pinia'
 import { api } from '@/services/api'
 import type { LoginRequest, UserProfile } from '@/types/domain'
 
@@ -19,6 +19,7 @@ export const useAuthStore = defineStore('auth', {
 
   getters: {
     isAuthenticated: (state) => Boolean(state.token && state.user),
+    can: (state) => (permission: string) => Boolean(state.user?.permissions?.includes(permission)),
   },
 
   actions: {
@@ -69,6 +70,15 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
+    async updateProfile(displayName: string) {
+      this.user = await api.updateCurrentUserProfile({ displayName })
+      this.persist()
+    },
+
+    async updatePassword(currentPassword: string, newPassword: string) {
+      await api.updateCurrentUserPassword({ currentPassword, newPassword })
+    },
+
     logout() {
       this.token = null
       this.user = null
@@ -93,4 +103,5 @@ export const useAuthStore = defineStore('auth', {
     },
   },
 })
+
 

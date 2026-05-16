@@ -1,8 +1,11 @@
-import { defineStore } from 'pinia'
+﻿import { defineStore } from 'pinia'
 import { api } from '@/services/api'
 import type {
   DocumentHistoryPayload,
+  FootnoteRelationHistoryPayload,
+  FootnoteSearchHistoryPayload,
   FrequencyHistoryPayload,
+  FrequencyServiceHistoryPayload,
   QueryHistoryItem,
   SmartHistoryPayload,
 } from '@/types/domain'
@@ -11,6 +14,9 @@ interface QueryState {
   history: QueryHistoryItem[]
   historyLoaded: boolean
   pendingFrequencyPayload: FrequencyHistoryPayload | null
+  pendingFrequencyServicePayload: FrequencyServiceHistoryPayload | null
+  pendingFootnotePayload: FootnoteSearchHistoryPayload | null
+  pendingFootnoteRelationPayload: FootnoteRelationHistoryPayload | null
   pendingDocumentPayload: DocumentHistoryPayload | null
   pendingSmartPrompt: string
 }
@@ -20,6 +26,21 @@ type NewHistoryItem =
       type: 'frequency'
       title: string
       payload: FrequencyHistoryPayload
+    }
+  | {
+      type: 'frequency-service'
+      title: string
+      payload: FrequencyServiceHistoryPayload
+    }
+  | {
+      type: 'footnote'
+      title: string
+      payload: FootnoteSearchHistoryPayload
+    }
+  | {
+      type: 'footnote-relations'
+      title: string
+      payload: FootnoteRelationHistoryPayload
     }
   | {
       type: 'document'
@@ -45,6 +66,9 @@ export const useQueryStore = defineStore('query', {
     history: [],
     historyLoaded: false,
     pendingFrequencyPayload: null,
+    pendingFrequencyServicePayload: null,
+    pendingFootnotePayload: null,
+    pendingFootnoteRelationPayload: null,
     pendingDocumentPayload: null,
     pendingSmartPrompt: '',
   }),
@@ -67,6 +91,35 @@ export const useQueryStore = defineStore('query', {
     consumeFrequencyPayload(): FrequencyHistoryPayload | null {
       const payload = this.pendingFrequencyPayload
       this.pendingFrequencyPayload = null
+      return payload
+    },
+    preloadFrequencyService(payload: FrequencyServiceHistoryPayload) {
+      this.pendingFrequencyServicePayload = payload
+    },
+
+    consumeFrequencyServicePayload(): FrequencyServiceHistoryPayload | null {
+      const payload = this.pendingFrequencyServicePayload
+      this.pendingFrequencyServicePayload = null
+      return payload
+    },
+
+    preloadFootnote(payload: FootnoteSearchHistoryPayload) {
+      this.pendingFootnotePayload = payload
+    },
+
+    consumeFootnotePayload(): FootnoteSearchHistoryPayload | null {
+      const payload = this.pendingFootnotePayload
+      this.pendingFootnotePayload = null
+      return payload
+    },
+
+    preloadFootnoteRelation(payload: FootnoteRelationHistoryPayload) {
+      this.pendingFootnoteRelationPayload = payload
+    },
+
+    consumeFootnoteRelationPayload(): FootnoteRelationHistoryPayload | null {
+      const payload = this.pendingFootnoteRelationPayload
+      this.pendingFootnoteRelationPayload = null
       return payload
     },
 
@@ -105,6 +158,24 @@ export const useQueryStore = defineStore('query', {
           type: 'frequency',
           payload: item.payload,
         }
+      } else if (item.type === 'frequency-service') {
+        completeItem = {
+          ...base,
+          type: 'frequency-service',
+          payload: item.payload,
+        }
+      } else if (item.type === 'footnote') {
+        completeItem = {
+          ...base,
+          type: 'footnote',
+          payload: item.payload,
+        }
+      } else if (item.type === 'footnote-relations') {
+        completeItem = {
+          ...base,
+          type: 'footnote-relations',
+          payload: item.payload,
+        }
       } else if (item.type === 'document') {
         completeItem = {
           ...base,
@@ -132,3 +203,4 @@ export const useQueryStore = defineStore('query', {
     },
   },
 })
+

@@ -48,6 +48,9 @@ const USER_ACCOUNTS: UserAccount[] = [
       username: 'inspector01',
       displayName: '监管用户 李明',
       role: '监管机构用户',
+      groupIds: ['viewer'],
+      status: 'active',
+      permissions: ['document:view'],
     },
   },
   {
@@ -58,6 +61,9 @@ const USER_ACCOUNTS: UserAccount[] = [
       username: 'agency_demo',
       displayName: '机构用户 演示账号',
       role: '机构用户',
+      groupIds: ['viewer'],
+      status: 'active',
+      permissions: ['document:view'],
     },
   },
 ]
@@ -531,3 +537,4 @@ export const mockApi = {
     return wait(undefined)
   },
 }
+

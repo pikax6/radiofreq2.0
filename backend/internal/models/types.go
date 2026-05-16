@@ -3,30 +3,69 @@ package models
 import "time"
 
 type UserDoc struct {
-	ID          string  `bson:"id"`
-	Username    string  `bson:"username"`
-	Password    string  `bson:"password"`
-	DisplayName string  `bson:"displayName"`
-	Role        string  `bson:"role"`
-	AvatarURL   *string `bson:"avatarUrl,omitempty"`
+	ID          string    `bson:"id"`
+	Username    string    `bson:"username"`
+	Password    string    `bson:"password"`
+	DisplayName string    `bson:"displayName"`
+	Role        string    `bson:"role"`
+	GroupIDs    []string  `bson:"groupIds"`
+	Status      string    `bson:"status"`
+	AvatarURL   *string   `bson:"avatarUrl,omitempty"`
+	CreatedAt   time.Time `bson:"createdAt,omitempty"`
+	UpdatedAt   time.Time `bson:"updatedAt,omitempty"`
 }
 
 type UserProfile struct {
-	ID          string  `json:"id" bson:"id"`
-	Username    string  `json:"username" bson:"username"`
-	DisplayName string  `json:"displayName" bson:"displayName"`
-	Role        string  `json:"role" bson:"role"`
-	AvatarURL   *string `json:"avatarUrl" bson:"avatarUrl,omitempty"`
+	ID          string   `json:"id" bson:"id"`
+	Username    string   `json:"username" bson:"username"`
+	DisplayName string   `json:"displayName" bson:"displayName"`
+	Role        string   `json:"role" bson:"role"`
+	GroupIDs    []string `json:"groupIds" bson:"groupIds"`
+	Status      string   `json:"status" bson:"status"`
+	Permissions []string `json:"permissions" bson:"-"`
+	AvatarURL   *string  `json:"avatarUrl" bson:"avatarUrl,omitempty"`
 }
 
-func (u UserDoc) ToProfile() UserProfile {
+func (u UserDoc) ToProfile(permissions ...[]string) UserProfile {
+	status := u.Status
+	if status == "" {
+		status = "active"
+	}
+	resolvedPermissions := []string{}
+	if len(permissions) > 0 {
+		resolvedPermissions = permissions[0]
+	}
 	return UserProfile{
 		ID:          u.ID,
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
 		Role:        u.Role,
+		GroupIDs:    u.GroupIDs,
+		Status:      status,
+		Permissions: resolvedPermissions,
 		AvatarURL:   u.AvatarURL,
 	}
+}
+
+type PermissionGroupDoc struct {
+	ID          string    `json:"id" bson:"id"`
+	Name        string    `json:"name" bson:"name"`
+	Description string    `json:"description" bson:"description"`
+	Permissions []string  `json:"permissions" bson:"permissions"`
+	BuiltIn     bool      `json:"builtIn" bson:"builtIn"`
+	CreatedAt   time.Time `json:"createdAt" bson:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt" bson:"updatedAt"`
+}
+
+type AuditLogDoc struct {
+	ID         string         `json:"id" bson:"id"`
+	ActorID    string         `json:"actorId" bson:"actorId"`
+	ActorName  string         `json:"actorName" bson:"actorName"`
+	Action     string         `json:"action" bson:"action"`
+	Resource   string         `json:"resource" bson:"resource"`
+	ResourceID string         `json:"resourceId" bson:"resourceId"`
+	Payload    map[string]any `json:"payload" bson:"payload"`
+	CreatedAt  time.Time      `json:"createdAt" bson:"createdAt"`
 }
 
 type LoginRequest struct {
@@ -121,16 +160,50 @@ type FootnoteResponse struct {
 	Content   string `json:"content"`
 }
 
+type FootnoteSearchItem struct {
+	ID        string `json:"id"`
+	VersionID string `json:"versionId"`
+	Content   string `json:"content"`
+}
+
+type FootnoteSearchResponse struct {
+	Items []FootnoteSearchItem `json:"items"`
+}
+
+type FootnoteRelatedFrequency struct {
+	VersionID  string `json:"versionId"`
+	RegionID   string `json:"regionId"`
+	RegionName string `json:"regionName"`
+	StartHz    int64  `json:"startHz"`
+	EndHz      int64  `json:"endHz"`
+	Label      string `json:"label"`
+}
+
+type FootnoteRelatedItem struct {
+	ID                 string                     `json:"id"`
+	VersionID          string                     `json:"versionId"`
+	VersionName        string                     `json:"versionName"`
+	Content            string                     `json:"content"`
+	RelatedFrequencies []FootnoteRelatedFrequency `json:"relatedFrequencies"`
+	RelatedFootnoteIDs []string                   `json:"relatedFootnoteIds"`
+}
+
+type FootnoteRelatedResponse struct {
+	Items []FootnoteRelatedItem `json:"items"`
+}
 type DocumentDoc struct {
-	ID          string  `json:"id" bson:"id"`
-	Title       string  `json:"title" bson:"title"`
-	FileName    string  `json:"fileName" bson:"fileName"`
-	Snippet     string  `json:"snippet" bson:"snippet"`
-	UpdatedAt   string  `json:"updatedAt" bson:"updatedAt"`
-	PreviewURL  *string `json:"previewUrl" bson:"previewUrl,omitempty"`
-	DownloadURL string  `json:"downloadUrl" bson:"downloadUrl"`
-	Content     string  `json:"content" bson:"content"`
-	StoragePath string  `json:"-" bson:"storagePath,omitempty"`
+	ID          string     `json:"id" bson:"id"`
+	Title       string     `json:"title" bson:"title"`
+	FileName    string     `json:"fileName" bson:"fileName"`
+	Snippet     string     `json:"snippet" bson:"snippet"`
+	UpdatedAt   string     `json:"updatedAt" bson:"updatedAt"`
+	Content     string     `json:"content" bson:"content"`
+	StorageKey  string     `json:"-" bson:"storageKey"`
+	FileSize    int64      `json:"fileSize" bson:"fileSize,omitempty"`
+	ContentType string     `json:"contentType" bson:"contentType,omitempty"`
+	UploadedBy  string     `json:"uploadedBy" bson:"uploadedBy,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt" bson:"createdAt,omitempty"`
+	DeletedAt   *time.Time `json:"deletedAt" bson:"deletedAt,omitempty"`
 }
 
 type DocumentItem struct {

@@ -112,7 +112,7 @@ async function onSubmit(): Promise<void> {
         </el-form>
 
         <div class="mt-6 rounded-xl border border-sky-200/70 bg-white/85 px-3 py-3 text-xs text-slate-600">
-          演示账号: <code class="rounded bg-sky-100/70 px-1 py-0.5 text-slate-700">inspector01 / radio123</code>
+          演示账号: <code class="rounded bg-sky-100/70 px-1 py-0.5 text-slate-700">inspector01/ radio123</code>
         </div>
       </section>
     </div>

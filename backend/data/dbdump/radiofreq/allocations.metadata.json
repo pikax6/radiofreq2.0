@@ -1,1 +1,1 @@
-{"indexes":[{"v":{"$numberInt":"2"},"key":{"_id":{"$numberInt":"1"}},"name":"_id_"},{"v":{"$numberInt":"2"},"key":{"versionId":{"$numberInt":"1"},"regionId":{"$numberInt":"1"},"startHz":{"$numberInt":"1"},"endHz":{"$numberInt":"1"}},"name":"versionId_1_regionId_1_startHz_1_endHz_1"}],"uuid":"446aba579daf4e808878ae8468c4cb78","collectionName":"allocations","type":"collection"}
+{"indexes":[],"collectionName":"allocations","type":"collection"}

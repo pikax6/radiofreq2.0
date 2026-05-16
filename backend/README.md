@@ -4,6 +4,7 @@
 - Go 1.22
 - Gin
 - MongoDB
+- MinIO/S3 for document files
 - JWT auth
 
 ## Run with Docker Compose
@@ -30,6 +31,19 @@ MongoDB:
 - `SEED_ON_START` default `true`
 - `TEMP_URL_TTL_MINUTES` default `15`
 - `CORS_ALLOW_ORIGIN` default `http://localhost:5173`
+- `S3_ENDPOINT` default `localhost:9000`
+- `S3_ACCESS_KEY` default `radiofreq`
+- `S3_SECRET_KEY` default `radiofreq-secret`
+- `S3_BUCKET` default `radiofreq-documents`
+- `S3_REGION` default `us-east-1`
+- `S3_USE_SSL` default `false`
+- `MARKITDOWN_COMMAND` default `markitdown`
+
+## Document module
+- Uploaded PDF/Word files are stored only in S3-compatible object storage.
+- MongoDB stores document metadata, extracted searchable `content`, and the S3 `storageKey`.
+- Full-text searchable `content` is extracted by the `markitdown` CLI during upload.
+- Preview/download URLs are temporary signed backend URLs that stream files from S3.
 
 ## Seed data
 On startup (`SEED_ON_START=true`) backend imports CSV files under `data/` into MongoDB collections:
@@ -38,6 +52,6 @@ On startup (`SEED_ON_START=true`) backend imports CSV files under `data/` into M
 - regions
 - footnotes
 - allocations
-- documents
+- documents (metadata only; seed data is empty by default)
 
-Search history collection is not reset by seeding.
+Search history collection is reset by seeding.

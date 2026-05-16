@@ -3,9 +3,8 @@ package handlers
 import (
 	"context"
 	"crypto/hmac"
+	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -55,73 +54,32 @@ func (h *Handler) ResolveTemporaryDocumentURL(c *gin.Context) {
 		return
 	}
 
-	if resolvedPath, exists := h.resolveStoragePath(document.StoragePath); exists {
-		fileName := filepath.Base(strings.TrimSpace(document.FileName))
-		if fileName == "" {
-			fileName = filepath.Base(resolvedPath)
-		}
-
-		if kind == "preview" {
-			if !isPDFFileName(fileName) {
-				c.JSON(http.StatusNotFound, gin.H{"message": "preview only supported for pdf"})
-				return
-			}
-
-			c.Header("Content-Type", "application/pdf")
-			c.Header("Content-Disposition", "inline; filename=\""+fileName+"\"")
-			c.File(resolvedPath)
-			return
-		}
-
-		c.FileAttachment(resolvedPath, fileName)
+	storageKey := strings.TrimSpace(document.StorageKey)
+	if storageKey == "" {
+		c.JSON(http.StatusGone, gin.H{"message": "document is not stored in S3; please re-upload"})
 		return
 	}
 
-	if strings.TrimSpace(document.StoragePath) != "" &&
-		strings.TrimSpace(document.DownloadURL) == "" &&
-		(document.PreviewURL == nil || strings.TrimSpace(*document.PreviewURL) == "") {
-		c.JSON(http.StatusGone, gin.H{"message": "uploaded file is missing on server; please re-upload"})
+	object, err := h.getDocumentObject(ctx, storageKey)
+	if err != nil {
+		c.JSON(http.StatusGone, gin.H{"message": "stored document object is missing; please re-upload"})
 		return
 	}
+	defer object.Close()
 
+	fileName := safeDownloadName(document.FileName, storageKey)
 	if kind == "preview" {
-		if document.PreviewURL != nil && strings.TrimSpace(*document.PreviewURL) != "" {
-			c.Redirect(http.StatusFound, strings.TrimSpace(*document.PreviewURL))
+		if !isPDFFileName(fileName) {
+			c.JSON(http.StatusNotFound, gin.H{"message": "preview only supported for pdf"})
 			return
 		}
 
-		if isPDFFileName(document.FileName) && strings.TrimSpace(document.DownloadURL) != "" {
-			c.Redirect(http.StatusFound, strings.TrimSpace(document.DownloadURL))
-			return
-		}
-
-		c.JSON(http.StatusNotFound, gin.H{"message": "preview url not available"})
-		return
+		c.Header("Content-Type", "application/pdf")
+		c.Header("Content-Disposition", "inline; filename=\""+fileName+"\"")
+	} else {
+		c.Header("Content-Type", "application/octet-stream")
+		c.Header("Content-Disposition", "attachment; filename=\""+fileName+"\"")
 	}
 
-	downloadURL := strings.TrimSpace(document.DownloadURL)
-	if downloadURL == "" {
-		c.JSON(http.StatusNotFound, gin.H{"message": "download url not available"})
-		return
-	}
-
-	c.Redirect(http.StatusFound, downloadURL)
-}
-
-func (h *Handler) resolveStoragePath(raw string) (string, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", false
-	}
-
-	resolved := trimmed
-	if !filepath.IsAbs(resolved) {
-		resolved = filepath.Join(h.Cfg.CSVDir, resolved)
-	}
-
-	if _, err := os.Stat(resolved); err != nil {
-		return "", false
-	}
-
-	return resolved, true
+	_, _ = io.Copy(c.Writer, object)
 }

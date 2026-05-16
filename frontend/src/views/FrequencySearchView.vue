@@ -190,7 +190,7 @@ async function searchByFrequency(appendHistory = true): Promise<void> {
   }
 }
 
-async function searchByService(): Promise<void> {
+async function searchByService(appendHistory = true): Promise<void> {
   if (!hasMetaSelection.value) {
     ElMessage.warning('请先选择法规版本和分区。')
     return
@@ -210,6 +210,21 @@ async function searchByService(): Promise<void> {
       secondaryServiceNames: selectedSecondaryServiceNames.value,
       matchMode: serviceMatchMode.value,
     })
+
+    if (appendHistory) {
+      const selectedNames = [...selectedPrimaryServiceNames.value, ...selectedSecondaryServiceNames.value]
+      await queryStore.appendHistory({
+        type: 'frequency-service',
+        title: `按业务检索：${selectedNames.slice(0, 3).join('、')}${selectedNames.length > 3 ? '等' : ''}`,
+        payload: {
+          versionIds: [...selectedVersionIds.value],
+          regionIds: [...selectedRegionIds.value],
+          primaryServiceNames: [...selectedPrimaryServiceNames.value],
+          secondaryServiceNames: [...selectedSecondaryServiceNames.value],
+          matchMode: serviceMatchMode.value,
+        },
+      })
+    }
   } finally {
     searchingService.value = false
   }
@@ -243,13 +258,16 @@ onMounted(async () => {
   await loadRegions()
 
   const preloaded = queryStore.consumeFrequencyPayload()
+  const preloadedService = queryStore.consumeFrequencyServicePayload()
 
   if (preloaded) {
     selectedVersionIds.value = [...preloaded.versionIds]
     await loadRegions()
 
     const valid = new Set(regions.value.map((item) => item.id))
-    selectedRegionIds.value = preloaded.regionIds.filter((id) => valid.has(id))
+    selectedRegionIds.value = preloaded.regionIds.length > 0
+      ? preloaded.regionIds.filter((id) => valid.has(id))
+      : regions.value.map((item) => item.id)
 
     if (selectedRegionIds.value.length === 0 && regions.value.length > 0) {
       selectedRegionIds.value = [regions.value[0].id]
@@ -260,10 +278,26 @@ onMounted(async () => {
     searchForm.end = fromHz(preloaded.endHz, searchForm.unit)
 
     await searchByFrequency(false)
+  } else if (preloadedService) {
+    activeTab.value = 'by-service'
+    selectedVersionIds.value = [...preloadedService.versionIds]
+    await loadRegions()
+
+    const valid = new Set(regions.value.map((item) => item.id))
+    selectedRegionIds.value = preloadedService.regionIds.filter((id) => valid.has(id))
+
+    if (selectedRegionIds.value.length === 0 && regions.value.length > 0) {
+      selectedRegionIds.value = [regions.value[0].id]
+    }
+
+    await loadServiceOptions()
+    selectedPrimaryServiceNames.value = preloadedService.primaryServiceNames.filter((name) => primaryServiceOptions.value.includes(name))
+    selectedSecondaryServiceNames.value = preloadedService.secondaryServiceNames.filter((name) => secondaryServiceOptions.value.includes(name))
+    serviceMatchMode.value = preloadedService.matchMode
+    await searchByService(false)
   }
 
   await loadServiceOptions()
-
   loadingMeta.value = false
 })
 </script>
@@ -467,3 +501,6 @@ onMounted(async () => {
   }
 }
 </style>
+
+
+
